@@ -158,15 +158,20 @@ const createPaymentOrder = asyncHandler(async (req, res) => {
   }
 });
 
+const normalizeOrigin = (value) =>
+  typeof value === "string" ? value.trim().replace(/\/+$/, "") : "";
+
 const getSafeClientOrigin = (candidate) => {
+  const configuredOrigin = normalizeOrigin(process.env.CLIENT_URL);
+  const normalizedCandidate = normalizeOrigin(candidate);
   const allowedOrigins = [
-    process.env.CLIENT_URL,
+    configuredOrigin,
     "http://localhost:5173",
     "http://127.0.0.1:5173",
   ].filter(Boolean);
-  return allowedOrigins.includes(candidate)
-    ? candidate
-    : (process.env.CLIENT_URL || "http://localhost:5173");
+  return allowedOrigins.includes(normalizedCandidate)
+    ? normalizedCandidate
+    : (configuredOrigin || "http://localhost:5173");
 };
 
 const getSafeRelativePath = (candidate, fallback) => {

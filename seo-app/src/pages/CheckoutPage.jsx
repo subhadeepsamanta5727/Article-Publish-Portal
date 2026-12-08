@@ -21,6 +21,8 @@ export default function CheckoutPage() {
   const articleIds = checkoutData?.articleIds || [];
   const orderItems = checkoutData?.orderItems || [];
   const total = Number(checkoutData?.totalAmount || 0);
+  const successPath =
+    articleIds.length === 1 ? `/articles/${articleIds[0]}` : "/articles/drafts";
 
   useEffect(() => {
     if (state?.articleIds?.length) {
@@ -30,7 +32,7 @@ export default function CheckoutPage() {
 
   usePaymentCallbackToast(() => {
     clearPendingCheckout();
-    navigate("/articles/drafts", { replace: true });
+    navigate(successPath, { replace: true });
   });
   
   const pay = async () => {
@@ -40,11 +42,11 @@ export default function CheckoutPage() {
       await startRazorpayCheckout({
         articleIds,
         user,
-        successPath: "/articles/drafts",
+        successPath,
         failurePath: "/checkout",
         onVerified: () => {
           toast.success("Payment successful! Redirecting...");
-          navigate("/articles/drafts", { replace: true });
+          navigate(successPath, { replace: true });
         },
       });
     } catch (error) {
