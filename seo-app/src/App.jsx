@@ -1,4 +1,11 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useSearchParams,
+} from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import {
   AuthProvider,
@@ -41,11 +48,28 @@ function GuestRoute({ children }) {
   return user ? <Navigate to="/dashboard" replace /> : children;
 }
 
+function RedirectHandler({ children }) {
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const redirect = location.pathname === "/" ? searchParams.get("redirect") : null;
+
+  if (redirect && redirect.startsWith("/") && !redirect.startsWith("//")) {
+    const target = new URL(redirect, window.location.origin);
+    searchParams.forEach((value, key) => {
+      if (key !== "redirect") target.searchParams.set(key, value);
+    });
+    return <Navigate to={`${target.pathname}${target.search}`} replace />;
+  }
+
+  return children;
+}
+
 function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
+          <RedirectHandler>
           <Routes>
             <Route
               path="/"
@@ -131,6 +155,7 @@ function App() {
             </Route>
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
+          </RedirectHandler>
           <Toaster position="top-right" gutter={12} />
         </BrowserRouter>
       </AuthProvider>

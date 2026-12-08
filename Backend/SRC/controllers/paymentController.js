@@ -255,17 +255,31 @@ const verifyPayment = asyncHandler(async (req, res) => {
   }
 });
 
+const buildClientRedirectUrl = ({ clientOrigin, targetPath, status, errorMessage }) => {
+  const url = new URL("/", clientOrigin);
+  url.searchParams.set("redirect", targetPath);
+  url.searchParams.set("payment_status", status);
+  if (errorMessage) {
+    url.searchParams.set("payment_error", errorMessage);
+  }
+  return url.toString();
+};
+
 const handleRazorpayCallback = asyncHandler(async (req, res) => {
   const clientOrigin = getSafeClientOrigin(req.query.clientOrigin);
   const successPath = getSafeRelativePath(req.query.successPath, "/articles/drafts");
   const failurePath = getSafeRelativePath(req.query.failurePath, "/checkout");
 
-  const redirectWithFailure = (reason) => {
-    const url = new URL(failurePath, clientOrigin);
-    url.searchParams.set("payment_status", "failed");
-    url.searchParams.set("payment_error", reason);
-    return res.redirect(302, url.toString());
-  };
+  const redirectWithFailure = (reason) =>
+    res.redirect(
+      302,
+      buildClientRedirectUrl({
+        clientOrigin,
+        targetPath: failurePath,
+        status: "failed",
+        errorMessage: reason,
+      })
+    );
 
   const razorpayOrderId = req.body?.razorpay_order_id;
   const razorpayPaymentId = req.body?.razorpay_payment_id;
@@ -310,9 +324,14 @@ const handleRazorpayCallback = asyncHandler(async (req, res) => {
       razorpayPaymentId,
       razorpaySignature,
     });
-    const url = new URL(successPath, clientOrigin);
-    url.searchParams.set("payment_status", "success");
-    return res.redirect(302, url.toString());
+    return res.redirect(
+      302,
+      buildClientRedirectUrl({
+        clientOrigin,
+        targetPath: successPath,
+        status: "success",
+      })
+    );
   } catch (error) {
     console.error("Razorpay callback verification error:", error);
     return redirectWithFailure(error.message || "Payment verification failed. Please contact support.");
