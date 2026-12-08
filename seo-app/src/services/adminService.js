@@ -122,7 +122,8 @@ export const downloadAdminArticle = (id) =>
  * GET /admin/packages
  * Admin-only endpoint
  */
-export const getAdminPackages = () => api.get("/admin/packages");
+export const getAdminPackages = (params) =>
+  api.get("/admin/packages", { params });
 
 /**
  * Create a new package
@@ -188,7 +189,8 @@ export const updateAdminPackage = (packageId, payload) =>
 export const deleteAdminPackage = (packageId) =>
   api.delete(`/admin/packages/${packageId}`);
 
-export const getAdminPublishers = () => api.get("/admin/publishers");
+export const getAdminPublishers = (params) =>
+  api.get("/admin/publishers", { params });
 
 export const createAdminPublisher = (payload) =>
   api.post("/admin/publishers", payload);

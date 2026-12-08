@@ -38,16 +38,18 @@ export default function DashboardPage() {
     ];
     return (
       <div className="mx-auto max-w-[1440px] pb-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-6">
+      <header className="relative isolate mb-6 overflow-hidden rounded-2xl border border-teal-100 bg-gradient-to-br from-white via-blue-50/60 to-teal-50/70 p-5 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 sm:p-6">
+        <div aria-hidden="true" className="absolute -right-10 -top-16 -z-10 h-48 w-48 rounded-full border-[26px] border-blue-100/50 dark:border-teal-900/40" />
+        <div className="relative flex flex-wrap items-center justify-between gap-5">
           <div>
-            <p className="text-2xl font-bold tracking-tight">Welcome {displayName}! <span aria-hidden="true">👋</span></p>
-            <p className="mt-1 text-sm text-slate-500">View your publication operations with just a glance.</p>
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-teal-700 dark:text-teal-300">Admin operations</p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Welcome {displayName}! <span aria-hidden="true">👋</span></h1>
+            <p className="mt-2 text-sm text-slate-600">Monitor submissions, publishing activity, and portal accounts.</p>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-3">
-            <div className="inline-flex rounded-lg bg-slate-100 p-1 text-sm font-semibold">
-              <button className="rounded-md bg-blue-600 px-4 py-2 text-white shadow-sm">Overview</button>
-              <Link className="px-4 py-2 text-slate-600 hover:text-slate-900" to="/admin/review">Review desk</Link>
-              <Link className="px-4 py-2 text-slate-600 hover:text-slate-900" to="/payments">Payments</Link>
+          <div className="inline-flex flex-wrap rounded-xl border border-white/80 bg-white/70 p-1 text-sm font-semibold shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-950/60">
+            <span className="rounded-lg bg-blue-600 px-4 py-2 text-white shadow-sm">Overview</span>
+            <Link className="rounded-lg px-4 py-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white" to="/admin/review">Review desk</Link>
+            <Link className="rounded-lg px-4 py-2 text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white" to="/payments">Payments</Link>
             </div>
           </div>
         </header>
@@ -58,11 +60,11 @@ export default function DashboardPage() {
             [ShieldCheck, "Delivered work", adminStats.publishedArticles, `${publishedRate}% of all articles delivered`, "#f59e0b"],
             [Users, "Total users", adminStats.allUsers, `${adminStats.pendingPayments} payments pending`, "#0ea5e9"],
           ].map(([Icon, label, value, caption, color]) => (
-            <div className="card relative overflow-hidden p-5" key={label}>
+            <div className="card relative overflow-hidden border-slate-200/80 p-5 dark:border-slate-800" key={label}>
               <Icon size={21} style={{ color }} />
               <p className="mt-4 text-sm text-slate-500">{label}</p>
               <p className="mt-1 text-3xl font-bold tracking-tight">{value}</p>
-              <p className="mt-2 text-xs text-emerald-600">▲ {caption}</p>
+              <p className="mt-2 text-xs text-emerald-600 dark:text-emerald-300">▲ {caption}</p>
               <svg className="absolute bottom-2 right-3 h-20 w-28 opacity-80" viewBox="0 0 120 70" fill="none" aria-hidden="true">
                 <path d="M2 61C14 28 19 54 32 39C44 25 48 61 61 39C72 21 79 48 90 25C99 7 107 16 118 2" stroke={color} strokeWidth="2" strokeLinecap="round" />
               </svg>
@@ -87,7 +89,7 @@ export default function DashboardPage() {
               <div className="grid grid-cols-[1.5fr_0.8fr_0.8fr] items-center gap-4 border-b border-slate-100 px-5 py-4 last:border-0" key={label}>
                 <div className="flex items-center gap-3"><span className={`h-2.5 w-2.5 rounded-full bg-current ${color}`} /><span className="text-sm font-semibold">{label}</span></div>
                 <span className="text-sm text-slate-600">{value}</span>
-                <Link className="text-sm font-semibold text-blue-600 hover:text-blue-700" to={route}>{action} <span aria-hidden="true">→</span></Link>
+                <Link className="text-sm font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-300 dark:hover:text-blue-200" to={route}>{action} <span aria-hidden="true">→</span></Link>
               </div>
             ))}
           </section>
@@ -97,16 +99,16 @@ export default function DashboardPage() {
               <div className="flex items-start justify-between"><div><h2 className="font-bold">Articles by status</h2><p className="mt-1 text-xs text-slate-500">Platform-wide breakdown</p></div><SlidersHorizontal className="text-slate-400" size={17} /></div>
               <div className="mt-6 flex items-center gap-5">
                 <div className="grid h-32 w-32 shrink-0 place-items-center rounded-full" style={{ background: `conic-gradient(#14b8a6 0 ${adminStats.allArticles ? (adminStats.publishedArticles / adminStats.allArticles) * 100 : 0}%, #f59e0b 0 ${adminStats.allArticles ? ((adminStats.publishedArticles + adminStats.writingArticles) / adminStats.allArticles) * 100 : 0}%, #8b5cf6 0 100%)` }}>
-                  <div className="grid h-20 w-20 place-items-center rounded-full bg-white text-center"><span className="text-xl font-bold">{adminStats.allArticles}</span><span className="text-[10px] text-slate-500">articles</span></div>
+                  <div className="grid h-20 w-20 place-items-center rounded-full bg-white text-center dark:bg-slate-900"><span className="text-xl font-bold">{adminStats.allArticles}</span><span className="text-[10px] text-slate-500">articles</span></div>
                 </div>
                 <div className="space-y-3 text-sm">{adminStatusGroups.map((group) => <div className="flex items-center gap-2" key={group.label}><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: group.color }} /><span>{group.label}</span><strong className="ml-auto">{group.value}</strong></div>)}</div>
               </div>
             </section>
-            <section className="card bg-sky-50/70 p-5">
-              <div className="flex items-start justify-between"><div><h2 className="font-bold">Publication progress</h2><p className="mt-1 text-xs text-slate-500">Across the article pipeline</p></div><Clock3 className="text-sky-600" size={18} /></div>
+            <section className="card border-sky-100 bg-sky-50/70 p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-start justify-between"><div><h2 className="font-bold">Publication progress</h2><p className="mt-1 text-xs text-slate-500">Across the article pipeline</p></div><Clock3 className="text-sky-600 dark:text-sky-300" size={18} /></div>
               <p className="mt-3 text-2xl font-bold">{adminStats.publishedArticles} <span className="text-sm font-medium text-slate-500">of {adminStats.allArticles} delivered</span></p>
-              <div className="mt-4 h-2 rounded-full bg-white"><div className="h-2 rounded-full bg-emerald-500 transition-all" style={{ width: `${publishedRate}%` }} /></div>
-              <div className="mt-3 flex justify-between text-xs text-slate-500"><span>{publishedRate}% complete</span><Link className="font-semibold text-blue-600" to="/admin/review">Review queue <span aria-hidden="true">→</span></Link></div>
+              <div className="mt-4 h-2 rounded-full bg-sky-100 dark:bg-slate-800"><div className="h-2 rounded-full bg-emerald-500 transition-all" style={{ width: `${publishedRate}%` }} /></div>
+              <div className="mt-3 flex justify-between text-xs text-slate-500"><span>{publishedRate}% complete</span><Link className="font-semibold text-blue-600 dark:text-blue-300" to="/admin/review">Review queue <span aria-hidden="true">→</span></Link></div>
             </section>
           </aside>
         </div>

@@ -4,18 +4,23 @@ import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "../lib/api";
 import { downloadRemotePdf } from "../lib/pdfActions";
+import { usePaymentCallbackToast } from "../lib/razorpayCheckout";
 import { downloadArticlePdf, getMyArticles } from "../services/articleService";
 
 export default function UserArticlesPage({ mode }) {
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
-  useEffect(() => {
+  const loadArticles = () => {
     getMyArticles()
       .then((r) => setArticles(r.data || []))
       .catch((e) => toast.error(errorMessage(e)))
       .finally(() => setLoading(false));
+  };
+  useEffect(() => {
+    loadArticles();
   }, []);
+  usePaymentCallbackToast(loadArticles);
   const scopedArticles = articles.filter((article) =>
     mode === "draft"
       ? ["draft", "writing", "payment_pending"].includes(article.status)

@@ -15,6 +15,7 @@ const express = require("express");
 const {
   createPaymentOrder,
   verifyPayment,
+  handleRazorpayCallback,
   getMyPayments,
   getAllPayments,
 } = require("../controllers/paymentController");
@@ -74,6 +75,11 @@ router.post(
   verifyPayment
 );
 
+router.post(
+  "/callback",
+  handleRazorpayCallback
+);
+
 /**
  * GET USER PAYMENT HISTORY
  * 
@@ -83,9 +89,9 @@ router.post(
  * 
  * @route GET /payments/history
  * @authentication Required (JWT token)
- * @query {number} skip - Pagination offset
- * @query {number} limit - Results per page
- * @returns {Array} Payment records for user
+ * @query {number} page - Page number (defaults to 1)
+ * @query {number} limit - Results per page (defaults to 20)
+ * @returns {{ payments: Array, pagination: Object }} Payment history for user
  * 
  * Scope: Current user only (filtered in controller via req.userId)
  * Filter: Only status = "paid" payments
@@ -109,9 +115,9 @@ router.get(
  * @route GET /payments/admin/all-payments
  * @authentication Required (JWT token)
  * @authorization Required (admin role)
- * @query {number} skip - Pagination offset
- * @query {number} limit - Results per page
- * @returns {Array} All payment records with user/article details
+ * @query {number} page - Page number (defaults to 1)
+ * @query {number} limit - Results per page (defaults to 20)
+ * @returns {{ payments: Array, pagination: Object }} Payment history with user/article details
  * 
  * Scope: System-wide (all users' payments)
  * Filter: Only status = "paid" payments

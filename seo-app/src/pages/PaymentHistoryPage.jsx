@@ -27,7 +27,7 @@
  * 4. Maps payment data to table rows
  * 5. User can download PDF or view details modal
  */
-import { Download, Eye, Receipt, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Eye, Receipt, Search, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "../lib/api";
@@ -41,6 +41,8 @@ export default function PaymentHistoryPage() {
   const [paymentId, setPaymentId] = useState("");         // Search filter input
   const [filter, setFilter] = useState("all");
   const [view, setView] = useState(null);                 // Selected payment for detail modal
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, totalPages: 0 });
   const [loading, setLoading] = useState(true);           // Data fetching state
   const isAdmin = user?.role === "admin";                 // Role detection
 
@@ -53,13 +55,26 @@ export default function PaymentHistoryPage() {
    * Both endpoints filter to only return paid/successful payments
    * Optional paymentId search parameter
    */
-  const load = () => {
+  const load = async (overrides = {}) => {
     setLoading(true);
     const fetchFn = isAdmin ? getAllPayments : getPayments;  // Select endpoint based on role
-    fetchFn({ paymentId: paymentId || undefined })
-      .then((r) => setPayments(r.data || []))
-      .catch((e) => toast.error(errorMessage(e)))
-      .finally(() => setLoading(false));
+    const requestedPage = overrides.page ?? page;
+    const query = { paymentId: paymentId || undefined, page: requestedPage, limit: 20 };
+    try {
+      let response = await fetchFn(query);
+      const totalPages = response.data.pagination.totalPages;
+      const effectivePage = totalPages ? Math.min(requestedPage, totalPages) : 1;
+      if (effectivePage !== requestedPage) {
+        response = await fetchFn({ ...query, page: effectivePage });
+      }
+      setPayments(response.data.payments);
+      setPage(effectivePage);
+      setPagination({ ...response.data.pagination, page: effectivePage, limit: 20 });
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
   };
 
   // Load payments when component mounts or role changes
@@ -87,14 +102,12 @@ export default function PaymentHistoryPage() {
     ) ||
     0;
 
-  const visiblePayments = payments
-    .filter((payment) => {
-      if (filter === "paid") return payment.status === "paid";
-      if (filter === "pending") return ["created", "pending"].includes(payment.status);
-      if (filter === "failed") return ["failed", "Failed"].includes(payment.status);
-      return true;
-    })
-    .filter((payment) => !paymentId || payment._id.toLowerCase().includes(paymentId.toLowerCase()));
+  const visiblePayments = payments.filter((payment) => {
+    if (filter === "paid") return payment.status === "paid";
+    if (filter === "pending") return ["created", "pending"].includes(payment.status);
+    if (filter === "failed") return ["failed", "Failed"].includes(payment.status);
+    return true;
+  });
 
   const statusStyle = (status) => ({
     paid: "bg-emerald-500",
@@ -140,9 +153,9 @@ export default function PaymentHistoryPage() {
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-500">
             <Search size={15} />
-            <input className="w-36 bg-transparent outline-none placeholder:text-slate-400" placeholder="Payment ID" value={paymentId} onChange={(e) => setPaymentId(e.target.value)} />
+            <input className="w-36 bg-transparent outline-none placeholder:text-slate-400" placeholder="Payment ID" value={paymentId} onChange={(e) => setPaymentId(e.target.value)} onKeyDown={(e) => e.key === "Enter" && load({ page: 1 })} />
           </label>
-          <button className="btn-primary px-3 py-2" onClick={load}>Filter</button>
+          <button type="button" className="btn-primary px-3 py-2" onClick={() => load({ page: 1 })}>Filter</button>
         </div>
       </div>
       <section className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)]">
@@ -176,6 +189,39 @@ export default function PaymentHistoryPage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+      {!loading && visiblePayments.length > 0 && (
+        <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-slate-500">
+            Showing {(page - 1) * pagination.limit + 1}–
+            {Math.min(page * pagination.limit, pagination.total)} of {pagination.total} payments
+          </p>
+          <div className="flex items-center justify-between gap-3 sm:justify-end">
+            <button
+              type="button"
+              className="btn-secondary px-3 py-2"
+              disabled={loading || page <= 1}
+              onClick={() => load({ page: page - 1 })}
+              aria-label="Previous page"
+            >
+              <ChevronLeft size={17} />
+              Previous
+            </button>
+            <span className="min-w-20 text-center text-sm font-medium text-slate-600">
+              Page {page} of {pagination.totalPages}
+            </span>
+            <button
+              type="button"
+              className="btn-secondary px-3 py-2"
+              disabled={loading || page >= pagination.totalPages}
+              onClick={() => load({ page: page + 1 })}
+              aria-label="Next page"
+            >
+              Next
+              <ChevronRight size={17} />
+            </button>
+          </div>
         </div>
       )}
       </section>

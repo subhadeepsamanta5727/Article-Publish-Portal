@@ -27,10 +27,11 @@
  * - Provides status update dropdown
  * - Provides PDF download button
  */
-import { Copy, Download, Eye, Mail, Plus, Share2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardCheck, Download, Eye, Mail, Plus, Share2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import StatusBadge from "../components/ui/StatusBadge";
+import AdminPageHeader from "../components/ui/AdminPageHeader";
 import { errorMessage } from "../lib/api";
 import { downloadRemotePdf } from "../lib/pdfActions";
 import {
@@ -47,6 +48,8 @@ export default function AdminPage() {
   const [authorName, setAuthorName] = useState(""); // Author name filter
   const [statusFilter, setStatusFilter] = useState("pending"); // Status filter (default: pending)
   const [fromDate, setFromDate] = useState(""); // Date range start filter
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, totalPages: 0 });
   const [loading, setLoading] = useState(true); // Articles list loading state
   const [preview, setPreview] = useState(null); // Selected article for preview modal
   const [previewLoading, setPreviewLoading] = useState(false); // Preview modal loading state
@@ -67,20 +70,32 @@ export default function AdminPage() {
    * - authorName: Partial match
    * - status: Enum match
    * - fromDate/toDate: Date range (using same date for both for "today" filter)
-   * - limit: 50 articles per fetch
+   * - limit: 20 articles per page
    */
   const load = async (overrides = {}) => {
     setLoading(true);
     try {
-      const r = await getAdminArticles({
+      const requestedPage = overrides.page ?? page;
+      const query = {
         articleId: filter || undefined,
-        limit: 50,
+        page: requestedPage,
+        limit: 20,
         authorName: authorName || undefined,
         status: overrides.status ?? (statusFilter || undefined),
         fromDate: fromDate || undefined,
         toDate: fromDate || undefined,
-      });
-      setArticles(r.data.articles);
+      };
+      let response = await getAdminArticles(query);
+      const totalPages = response.data.pagination.totalPages;
+      const effectivePage = totalPages
+        ? Math.min(requestedPage, totalPages)
+        : 1;
+      if (effectivePage !== requestedPage) {
+        response = await getAdminArticles({ ...query, page: effectivePage });
+      }
+      setArticles(response.data.articles);
+      setPage(effectivePage);
+      setPagination({ ...response.data.pagination, page: effectivePage, limit: 20 });
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -136,24 +151,6 @@ export default function AdminPage() {
 
   const shareArticleEmail = () => {
     window.location.href = `mailto:?subject=${encodeURIComponent(articleShare.title)}&body=${encodeURIComponent(articleShare.text)}`;
-  };
-
-  const copyArticleShare = async () => {
-    await navigator.clipboard.writeText(articleShare.text);
-    toast.success("Article details copied");
-  };
-
-  const nativeShareArticle = async () => {
-    if (!navigator.share)
-      return toast.error("Native sharing is not supported in this browser");
-    try {
-      await navigator.share({
-        title: articleShare.title,
-        text: articleShare.text,
-      });
-    } catch (error) {
-      if (error.name !== "AbortError") toast.error("Unable to share article");
-    }
   };
 
   const submitShare = async (event) => {
@@ -228,16 +225,34 @@ export default function AdminPage() {
     try {
       const articleDetailsResponse = await getAdminArticle(article.articleId);
       const shareDetails = articleDetailsResponse.data || article;
-      const generatedPdf = await downloadAdminArticle(shareDetails.articleId);
-      const generatedBlob = new Blob([generatedPdf.data || generatedPdf], {
-        type: "application/pdf",
-      });
       const title = shareDetails.articleTitle || shareDetails.articleId;
       const imageUrls = (shareDetails.images || []).filter(Boolean);
       const packagePublishers =
         shareDetails.packageId?.mediaCoverage
           ?.map((publisher) => publisher.publisherName)
           .filter(Boolean) || [];
+      const packageLinks = (shareDetails.packageId?.mediaCoverage || [])
+        .flatMap((publisher) => [
+          publisher.website,
+          publisher.sampleReportLink,
+        ])
+        .filter(Boolean);
+      const selectedPublisherNames = shareDetails.publisherItems?.length
+        ? shareDetails.publisherItems
+          .map((item) => item.publisherId?.publisherName)
+          .filter(Boolean)
+        : shareDetails.publisherId?.publisherName
+          ? [shareDetails.publisherId.publisherName]
+          : [];
+      const articleLinks = [
+        shareDetails.refLink,
+        shareDetails.articlePdfUrl,
+        shareDetails.deliveryFileUrl,
+        shareDetails.deliveryLink,
+        ...(shareDetails.deliveryLinks || []),
+        ...(shareDetails.deliveryFiles || []).map((file) => file.url || file),
+        ...packageLinks,
+      ].filter(Boolean);
       const articleDetails = [
         `Article ID: ${shareDetails.articleId}`,
         `Article title: ${title}`,
@@ -250,62 +265,27 @@ export default function AdminPage() {
         packagePublishers.length
           ? `Package publishers: ${packagePublishers.join(", ")}`
           : null,
-        shareDetails.publisherId?.publisherName
-          ? `Chosen publisher: ${shareDetails.publisherId.publisherName}`
+        selectedPublisherNames.length
+          ? `Chosen publishers: ${selectedPublisherNames.join(", ")}`
           : null,
-        shareDetails.refLink ? `Reference link: ${shareDetails.refLink}` : null,
+        shareDetails.abstract ? `Abstract:\n${shareDetails.abstract}` : null,
+        shareDetails.keywords?.length
+          ? `Keywords: ${shareDetails.keywords.join(", ")}`
+          : null,
+        shareDetails.content ? `Article:\n${shareDetails.content}` : null,
         imageUrls.length
-          ? `Attached image links:\n${imageUrls.join("\n")}`
+          ? `Images:\n${imageUrls.join("\n")}`
+          : null,
+        articleLinks.length
+          ? `Article links and attachments:\n${[...new Set(articleLinks)].join("\n")}`
           : null,
       ]
         .filter(Boolean)
         .join("\n");
-      const files = [
-        new File([generatedBlob], `${shareDetails.articleId}-article.pdf`, {
-          type: "application/pdf",
-        }),
-      ];
-
-      if (shareDetails.articlePdfUrl) {
-        const attachedResponse = await fetch(shareDetails.articlePdfUrl);
-        if (!attachedResponse.ok)
-          throw new Error("Attached PDF could not be loaded");
-        const attachedBlob = new Blob([await attachedResponse.blob()], {
-          type: "application/pdf",
-        });
-        files.push(
-          new File([attachedBlob], `${shareDetails.articleId}-attached.pdf`, {
-            type: "application/pdf",
-          }),
-        );
-      }
-
-      const fileSummary = `Shared files: ${files.map((file) => file.name).join(", ")}`;
-
-      if (navigator.share && navigator.canShare?.({ files })) {
-        await navigator.share({
-          title: `Article PDFs: ${title}`,
-          text: `${articleDetails}\n${fileSummary}`,
-          files,
-        });
-      } else {
-        files.forEach((file) => {
-          const url = URL.createObjectURL(file);
-          const link = document.createElement("a");
-          link.href = url;
-          link.download = file.name;
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          URL.revokeObjectURL(url);
-        });
-        toast.success(
-          "PDF files downloaded. This browser does not support direct file sharing.",
-        );
-      }
+      setArticleShare({ article: shareDetails, text: articleDetails, title });
     } catch (error) {
       toast.error(
-        error.message || "Unable to prepare article PDFs for sharing",
+        error.message || "Unable to prepare article details for sharing",
       );
     }
   };
@@ -328,29 +308,28 @@ export default function AdminPage() {
 
   return (
     <>
-      <div>
-        <p className="text-sm font-semibold text-blue-600">EDITORIAL DESK</p>
-        <h1 className="mt-1 text-3xl font-bold">Review submissions</h1>
-        <p className="mt-2 text-slate-500">
-          Preview, download, and move articles through the editorial process.
-        </p>
-      </div>
-      <div className="card mt-8 overflow-hidden">
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 bg-slate-50 px-4 pt-1">
+      <AdminPageHeader
+        icon={ClipboardCheck}
+        eyebrow="Editorial desk"
+        title="Review submissions"
+        description="Preview submissions, download article files, and move work through the editorial process."
+      />
+      <div className="card overflow-hidden">
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 bg-slate-50 px-4 pt-1 dark:border-slate-800 dark:bg-slate-950">
           {[["", "All articles"], ["pending", "Active"], ["delivered", "Delivered"], ["Failed", "Unfulfilled"]].map(([value, label]) => (
             <button
               key={label}
-              className={`relative whitespace-nowrap px-4 py-3 text-sm font-semibold transition ${statusFilter === value ? "text-blue-600 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-blue-600" : "text-slate-500 hover:text-slate-800"}`}
+              className={`relative whitespace-nowrap px-4 py-3 text-sm font-semibold transition ${statusFilter === value ? "text-blue-600 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-blue-600 dark:text-blue-300" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100"}`}
               onClick={() => {
                 setStatusFilter(value);
-                load({ status: value });
+                load({ status: value, page: 1 });
               }}
             >
               {label}
             </button>
           ))}
         </div>
-        <div className="grid grid-cols-1 gap-4 border-b border-slate-100 bg-slate-50/60 p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] xl:items-end">
+        <div className="grid grid-cols-1 gap-4 border-b border-slate-100 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/60 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] xl:items-end">
           <label className="label">
             Article ID
             <input
@@ -358,7 +337,7 @@ export default function AdminPage() {
               value={filter}
               placeholder="Search by article ID"
               onChange={(e) => setFilter(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && load()}
+              onKeyDown={(e) => e.key === "Enter" && load({ page: 1 })}
             />
           </label>
           <label className="label">
@@ -397,7 +376,7 @@ export default function AdminPage() {
               aria-label="Submission date"
             />
           </label>
-          <button className="btn-secondary w-full sm:w-auto" onClick={load}>
+          <button type="button" className="btn-secondary w-full sm:w-auto" onClick={() => load({ page: 1 })}>
             Search
           </button>
         </div>
@@ -415,15 +394,15 @@ export default function AdminPage() {
               <span>Article ID</span><span>Submitted</span><span>Article</span><span>Author</span><span>Cost</span><span>Status</span><span>Actions</span>
             </div>
             {articles.map((a) => (
-              <div className="grid h-14 min-w-[1120px] grid-cols-[1.1fr_1.2fr_1.5fr_0.9fr_0.9fr_1.1fr_1.2fr] items-center gap-3 overflow-hidden whitespace-nowrap border-b border-slate-200 px-4 last:border-0 hover:bg-slate-50" key={a.articleId}>
-                <button className="min-w-0 truncate text-left text-sm font-semibold leading-none text-blue-600 hover:text-blue-800" onClick={() => viewArticle(a.articleId)}>{a.articleId}</button>
+              <div className="grid h-14 min-w-[1120px] grid-cols-[1.1fr_1.2fr_1.5fr_0.9fr_0.9fr_1.1fr_1.2fr] items-center gap-3 overflow-hidden whitespace-nowrap border-b border-slate-200 px-4 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-800/60" key={a.articleId}>
+                <button className="min-w-0 truncate text-left text-sm font-semibold leading-none text-blue-600 hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200" onClick={() => viewArticle(a.articleId)}>{a.articleId}</button>
                 <span className="min-w-0 truncate text-sm leading-none text-slate-600">{a.submittedAt ? new Date(a.submittedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "--"}</span>
                 <span className="min-w-0 truncate text-sm font-semibold leading-none text-slate-700" title={a.articleTitle || "Untitled article"}>{a.articleTitle || "Untitled article"}</span>
                 <span className="min-w-0 truncate text-sm leading-none text-slate-600" title={a.author?.email || a.userId?.email}>{a.author?.name || a.userId?.name || "--"}</span>
                 <span className="min-w-0 truncate text-sm font-medium leading-none text-slate-700">₹{(Number(a.packageCostPrice || 0) + Number(a.publisherCostPrice || 0)).toFixed(2)}</span>
                 <span className="min-w-0"><StatusBadge status={a.status} /></span>
                 <div className="flex flex-nowrap items-center gap-1 overflow-visible">
-                  {["writing", "submitted", "pending"].includes(a.status) && <select className="max-w-[120px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs" value="" onChange={(e) => { if (!e.target.value) return; if (e.target.value === "delivered") openSharePopup(a); else update(a.articleId, e.target.value); }} aria-label={`Update ${a.articleId} status`}>
+                  {["writing", "submitted", "pending"].includes(a.status) && <select className="max-w-[120px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200" value="" onChange={(e) => { if (!e.target.value) return; if (e.target.value === "delivered") openSharePopup(a); else update(a.articleId, e.target.value); }} aria-label={`Update ${a.articleId} status`}>
                     <option value="" disabled>Update</option><option value="delivered" disabled={a.status !== "pending"}>Delivered</option><option value="Failed">Failed</option>
                   </select>}
                   <button className="rounded-md p-2 text-slate-500 hover:bg-slate-100" disabled={previewLoading} onClick={() => viewArticle(a.articleId)} aria-label={`View ${a.articleId}`} title="View article"><Eye size={16} /></button>
@@ -432,6 +411,39 @@ export default function AdminPage() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+        {!loading && articles.length > 0 && (
+          <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-slate-500">
+              Showing {(page - 1) * pagination.limit + 1}–
+              {Math.min(page * pagination.limit, pagination.total)} of {pagination.total} submissions
+            </p>
+            <div className="flex items-center justify-between gap-3 sm:justify-end">
+              <button
+                type="button"
+                className="btn-secondary px-3 py-2"
+                disabled={loading || page <= 1}
+                onClick={() => load({ page: page - 1 })}
+                aria-label="Previous page"
+              >
+                <ChevronLeft size={17} />
+                Previous
+              </button>
+              <span className="min-w-20 text-center text-sm font-medium text-slate-600">
+                Page {page} of {pagination.totalPages}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary px-3 py-2"
+                disabled={loading || page >= pagination.totalPages}
+                onClick={() => load({ page: page + 1 })}
+                aria-label="Next page"
+              >
+                Next
+                <ChevronRight size={17} />
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -469,6 +481,24 @@ export default function AdminPage() {
                   {preview.category?.title}
                 </span>
               </div>
+              {(preview.publisherItems?.length || preview.publisherId) && (
+                <section>
+                  <h3 className="font-bold">Selected publishers</h3>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {(preview.publisherItems?.length
+                      ? preview.publisherItems
+                      : [{ publisherId: preview.publisherId, price: preview.publisherPrice }]
+                    ).map((item, index) => (
+                      <span
+                        key={item.publisherId?._id || item.publisherId?.publisherId || index}
+                        className="rounded-full bg-blue-50 px-3 py-1 text-sm font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                      >
+                        {item.publisherId?.publisherName || "Publisher"} · ₹{Number(item.price || 0).toFixed(2)}
+                      </span>
+                    ))}
+                  </div>
+                </section>
+              )}
               {preview.abstract && (
                 <section>
                   <h3 className="font-bold">Abstract</h3>
@@ -508,7 +538,7 @@ export default function AdminPage() {
                 <section>
                   <h3 className="font-bold">Reference link</h3>
                   <a
-                    className="mt-2 block break-all text-blue-700 underline"
+                    className="mt-2 block break-all text-blue-700 underline dark:text-blue-300"
                     href={preview.refLink}
                     target="_blank"
                     rel="noreferrer"
@@ -518,8 +548,8 @@ export default function AdminPage() {
                 </section>
               )}
               {preview.articlePdfUrl && (
-                <section className="rounded-xl border border-blue-100 bg-blue-50 p-4">
-                  <h3 className="font-bold text-blue-950">
+                <section className="rounded-xl border border-blue-100 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950/50">
+                  <h3 className="font-bold text-blue-950 dark:text-blue-200">
                     Attached article PDF
                   </h3>
                   <div className="mt-2 flex flex-wrap gap-3">
@@ -577,9 +607,9 @@ export default function AdminPage() {
                 <X size={20} />
               </button>
             </div>
-            <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm leading-6 whitespace-pre-line text-slate-600">
+            <div className="mt-4 max-h-[50vh] overflow-y-auto rounded-xl bg-slate-50 p-4 text-sm leading-6 whitespace-pre-wrap break-words text-slate-600">
               {articleShare.text}
-            </p>
+            </div>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               <button
                 type="button"
@@ -595,33 +625,6 @@ export default function AdminPage() {
               >
                 <Mail size={16} />
                 Email
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={copyArticleShare}
-              >
-                <Copy size={16} />
-                Copy details
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={nativeShareArticle}
-              >
-                <Share2 size={16} />
-                More options
-              </button>
-              <button
-                type="button"
-                className="btn-secondary sm:col-span-2"
-                onClick={() => {
-                  setArticleShare(null);
-                  viewArticle(articleShare.article.articleId);
-                }}
-              >
-                <Eye size={16} />
-                Open article
               </button>
             </div>
           </div>

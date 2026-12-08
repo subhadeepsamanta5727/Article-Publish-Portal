@@ -1,8 +1,9 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import { ArrowDownUp, Globe2, Pencil, Save, Trash2 } from "lucide-react";
+import { ArrowDownUp, ChevronLeft, ChevronRight, Globe2, Pencil, Save, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "../lib/api";
+import AdminPageHeader from "../components/ui/AdminPageHeader";
 import {
   createAdminPublisher,
   deleteAdminPublisher,
@@ -32,6 +33,8 @@ export default function AdminPublishersPage() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [publisherSort, setPublisherSort] = useState("asc");
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 0 });
 
   const price = useMemo(() => {
     const cost = Number(form.costPrice) || 0;
@@ -40,20 +43,16 @@ export default function AdminPublishersPage() {
       ? cost + (cost * margin) / 100
       : cost + margin;
   }, [form.costPrice, form.margin, form.marginCategory]);
-  const sortedPublishers = useMemo(
-    () =>
-      [...publishers].sort(
-        (first, second) =>
-          (Number(first.price) - Number(second.price)) *
-          (publisherSort === "asc" ? 1 : -1),
-      ),
-    [publishers, publisherSort],
-  );
-
-  const load = async () => {
+  const load = async (nextPage = page, nextSort = publisherSort) => {
     setLoading(true);
     try {
-      setPublishers((await getAdminPublishers()).data || []);
+      const result = await getAdminPublishers({
+        page: nextPage,
+        sort: nextSort,
+      });
+      setPublishers(result.data.publishers);
+      setPage(result.data.pagination.page);
+      setPagination(result.data.pagination);
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -148,9 +147,13 @@ export default function AdminPublishersPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <p className="text-sm font-semibold text-blue-600">ADMINISTRATION</p>
-      <h1 className="mt-1 text-3xl font-bold">Individual publishers</h1>
-      <div className="mt-8 grid gap-7 lg:grid-cols-[.9fr_1.1fr]">
+      <AdminPageHeader
+        icon={Globe2}
+        eyebrow="Publisher management"
+        title="Individual publishers"
+        description="Manage publisher details, categories, links, and pricing."
+      />
+      <div className="grid gap-7 lg:grid-cols-[.9fr_1.1fr]">
         <form className="card p-6" onSubmit={submit}>
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -225,26 +228,25 @@ export default function AdminPublishersPage() {
             <div>
               <h2 className="text-lg font-bold">Publisher catalogue</h2>
               <p className="mt-1 text-sm text-slate-500">
-                Manage individual publisher availability and pricing.
+                {loading
+                  ? "Loading publishers..."
+                  : `${pagination.total} total publishers`}
               </p>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() =>
-                  setPublisherSort((current) =>
-                    current === "asc" ? "desc" : "asc",
-                  )
-                }
+                onClick={() => {
+                  const nextSort = publisherSort === "asc" ? "desc" : "asc";
+                  setPublisherSort(nextSort);
+                  load(1, nextSort);
+                }}
                 className="btn-secondary px-3 py-2"
                 aria-label={`Sort publishers by price ${publisherSort === "asc" ? "descending" : "ascending"}`}
               >
                 <ArrowDownUp size={15} />
                 Price: {publisherSort === "asc" ? "Low to high" : "High to low"}
               </button>
-              <span className="text-sm font-semibold text-slate-500">
-                {publishers.length} total
-              </span>
             </div>
           </div>
           {loading ? (
@@ -254,8 +256,9 @@ export default function AdminPublishersPage() {
               No publishers created yet.
             </p>
           ) : (
-            <div className="mt-5 max-h-128 space-y-3 overflow-y-auto pr-1">
-              {sortedPublishers.map((publisher) => (
+            <>
+              <div className="mt-5 space-y-3">
+              {publishers.map((publisher) => (
                 <div
                   key={publisher.publisherId}
                   className="rounded-xl border border-slate-200 p-4"
@@ -313,7 +316,35 @@ export default function AdminPublishersPage() {
                   </div>
                 </div>
               ))}
-            </div>
+              </div>
+              <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
+                <span className="text-sm text-slate-500">
+                  Page {page} of {pagination.totalPages}
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => load(page - 1)}
+                    disabled={loading || page <= 1}
+                    className="btn-secondary px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    aria-label="Previous page"
+                  >
+                    <ChevronLeft size={17} />
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => load(page + 1)}
+                    disabled={loading || page >= pagination.totalPages}
+                    className="btn-secondary px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    aria-label="Next page"
+                  >
+                    Next
+                    <ChevronRight size={17} />
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </section>
       </div>

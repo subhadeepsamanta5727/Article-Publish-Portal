@@ -106,10 +106,10 @@ export default function LandingPage() {
 
   useEffect(() => {
     let mounted = true;
-    getActivePackages()
+    getActivePackages({ page: 1, sort: "asc" })
       .then((response) => {
         if (mounted) {
-          const lowestPricePackages = [...(response.data || [])]
+          const lowestPricePackages = [...(response.data?.packages || [])]
             .sort((first, second) => Number(first.price || 0) - Number(second.price || 0))
             .slice(0, 4);
           setPackages(lowestPricePackages);
@@ -124,9 +124,9 @@ export default function LandingPage() {
   }, []);
 
   return (
-    <main className="min-h-screen overflow-hidden bg-[#fbfefd] text-[#1e293b]">
-      <header className="relative z-20 border-b border-transparent bg-transparent">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-4 sm:px-8">
+    <main className="landing-page min-h-screen overflow-hidden bg-[#fbfefd] text-[#1e293b]">
+      <header className="landing-header relative z-20 border-b border-transparent bg-transparent">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3 sm:px-8">
           <Link
             to="/"
             className="flex shrink-0 items-center gap-2.5 text-base font-extrabold tracking-tight text-[#1e293b] sm:text-lg"
@@ -135,11 +135,11 @@ export default function LandingPage() {
             <img
               src={logo}
               alt="ReleaseMYPR"
-              className="h-16 w-auto max-w-[280px] object-contain object-left sm:h-20 sm:max-w-[360px]"
+              className="h-14 w-auto max-w-[260px] object-contain object-left sm:h-16 sm:max-w-[320px]"
             />
           </Link>
           <nav
-            className="hidden items-center gap-7 text-sm font-semibold text-slate-600 md:flex"
+            className="landing-nav hidden items-center gap-7 text-sm font-semibold text-slate-600 md:flex"
             aria-label="Primary navigation"
           >
             <a href="#how-it-works" className="transition hover:text-teal-700">
@@ -155,13 +155,13 @@ export default function LandingPage() {
           <div className="flex items-center gap-2">
             <Link
               to="/login"
-              className="rounded-xl bg-[#1e293b] px-3 py-2.5 text-sm font-bold text-white shadow-lg shadow-slate-900/10 transition hover:-translate-y-0.5 hover:bg-[#334155] sm:px-4"
+              className="landing-sign-in rounded-xl bg-[#1e293b] px-3 py-2.5 text-sm font-bold text-white shadow-lg shadow-slate-900/10 transition hover:-translate-y-0.5 hover:bg-[#334155] sm:px-4"
             >
               Sign in
             </Link>
             <Link
               to="/register"
-              className="hidden items-center gap-2 rounded-xl bg-[#1e293b] px-3 py-2.5 text-sm font-bold text-white shadow-lg shadow-slate-900/10 transition hover:-translate-y-0.5 hover:bg-[#334155] sm:inline-flex sm:px-4"
+              className="landing-get-started hidden items-center gap-2 rounded-xl bg-[#1e293b] px-3 py-2.5 text-sm font-bold text-white shadow-lg shadow-slate-900/10 transition hover:-translate-y-0.5 hover:bg-[#334155] sm:inline-flex sm:px-4"
             >
               Get started <ArrowRight size={16} />
             </Link>
@@ -169,30 +169,30 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <section className="relative border-b border-teal-100 bg-[#fbfefd]">
+      <section className="landing-hero relative border-b border-teal-100 bg-[#fbfefd]">
         <div
           className="absolute inset-0 bg-[radial-gradient(circle_at_50%_4%,rgba(45,212,191,0.18),transparent_38%),radial-gradient(circle_at_90%_80%,rgba(14,116,144,0.08),transparent_30%)]"
           aria-hidden="true"
         />
-        <div className="relative mx-auto grid max-w-7xl items-center gap-7 px-5 pb-8 pt-5 sm:px-8 sm:pb-11 sm:pt-7 lg:grid-cols-[0.88fr_1.12fr] lg:gap-9 lg:pb-14 lg:pt-8">
-          <div className="animate-[fade-in_700ms_ease-out_both] text-center lg:text-left">
-            <p className="inline-flex items-center gap-2 rounded-full border border-teal-200 bg-white/80 px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.14em] text-teal-700 shadow-sm">
+        <div className="landing-hero-grid relative mx-auto grid max-w-7xl items-center gap-7 px-5 pb-8 pt-5 sm:px-8 sm:pb-11 sm:pt-7 lg:gap-9 lg:pb-14 lg:pt-8">
+          <div className="landing-hero-copy animate-[fade-in_700ms_ease-out_both] text-center lg:text-left">
+            <p className="landing-kicker inline-flex items-center gap-2 rounded-full border border-teal-200 bg-white/80 px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.14em] text-teal-700 shadow-sm">
               <Sparkles size={14} /> New: Instant Markdown Preview &amp; AI
               Polish
             </p>
-            <h1 className="mt-4 max-w-4xl text-[2.1rem] font-extrabold leading-[1.02] tracking-tight text-[#1e293b] sm:text-[2.75rem] lg:text-5xl">
+            <h1 className="landing-title mt-4 max-w-4xl text-[2.1rem] font-extrabold leading-[1.02] tracking-tight text-[#1e293b] sm:text-[2.75rem] lg:text-5xl">
               Seamless{" "}
-              <span className="inline-block rounded-2xl bg-teal-100 px-3 py-1 text-teal-800 shadow-sm">
+              <span className="landing-title-highlight inline-block rounded-2xl bg-teal-100 px-3 py-1 text-teal-800 shadow-sm">
                 Publishing
               </span>{" "}
               for every story you write.
             </h1>
-            <p className="mx-auto mt-4 max-w-2xl text-sm leading-6 text-[#334155] sm:text-base sm:leading-7 lg:mx-0">
+            <p className="landing-description mx-auto mt-4 max-w-2xl text-sm leading-6 text-[#334155] sm:text-base sm:leading-7 lg:mx-0">
               Write, review, and publish technical articles and blogs
               step-by-step with automated SEO analysis and instant collaborator
               feedback.
             </p>
-            <div className="mt-4 flex flex-wrap justify-center gap-1.5 lg:justify-start">
+            <div className="landing-features mt-4 flex flex-wrap justify-center gap-1.5 lg:justify-start">
               {[
                 [FileText, "Markdown Editor"],
                 [Search, "SEO Analysis"],
@@ -202,7 +202,7 @@ export default function LandingPage() {
                 <a
                   key={label}
                   href="#how-it-works"
-                  className="group inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/80 px-3.5 py-2 text-xs font-bold text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+                  className="landing-feature group inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/80 px-3.5 py-2 text-xs font-bold text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
                 >
                   <Icon
                     size={15}
@@ -212,21 +212,21 @@ export default function LandingPage() {
                 </a>
               ))}
             </div>
-            <div className="mt-5 flex flex-col items-center justify-center gap-2.5 sm:flex-row sm:gap-4 lg:justify-start">
+            <div className="landing-actions mt-5 flex flex-col items-center justify-center gap-2.5 sm:flex-row sm:gap-4 lg:justify-start">
               <Link
                 to="/register"
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1e293b] px-6 py-3.5 text-sm font-bold text-white shadow-xl shadow-slate-900/15 transition hover:-translate-y-0.5 hover:bg-[#334155] focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2"
+                className="landing-primary-action inline-flex items-center justify-center gap-2 rounded-xl bg-[#1e293b] px-6 py-3.5 text-sm font-bold text-white shadow-xl shadow-slate-900/15 transition hover:-translate-y-0.5 hover:bg-[#334155] focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2"
               >
                 Start Writing Free <ArrowRight size={17} />
               </Link>
               <a
                 href="#testimonials"
-                className="inline-flex items-center gap-2 px-2 py-3 text-sm font-bold text-teal-700 transition hover:text-teal-900"
+                className="landing-secondary-action inline-flex items-center gap-2 px-2 py-3 text-sm font-bold text-teal-700 transition hover:text-teal-900"
               >
                 Explore Published Articles <ArrowRight size={16} />
               </a>
             </div>
-            <div className="mt-4 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500 lg:justify-start">
+            <div className="landing-trust mt-4 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500 lg:justify-start">
               <span className="flex -space-x-2" aria-hidden="true">
                 <span className="h-6 w-6 rounded-full border-2 border-white bg-teal-500" />
                 <span className="h-6 w-6 rounded-full border-2 border-white bg-cyan-600" />
@@ -237,17 +237,17 @@ export default function LandingPage() {
             </div>
           </div>
           <div
-            className="relative w-full max-w-[30rem] justify-self-center lg:-mt-4"
+            className="landing-hero-art relative w-full max-w-[30rem] justify-self-center lg:-mt-4"
             aria-label="Article review workspace preview"
           >
             <div
-              className="absolute -inset-4 rounded-[2rem] bg-teal-100/60 blur-xl"
+              className="landing-hero-glow absolute -inset-4 rounded-[2rem] bg-teal-100/60 blur-xl"
               aria-hidden="true"
             />
             <img
               src={heroImage}
               alt="ReleaseMYPR article workspace with editorial feedback"
-              className="relative block h-auto w-full rounded-xl border border-slate-200 bg-white object-contain shadow-[0_24px_70px_rgba(15,23,42,0.16)]"
+              className="landing-hero-image relative block h-auto w-full rounded-xl border border-slate-200 bg-white object-contain shadow-[0_24px_70px_rgba(15,23,42,0.16)]"
             />
           </div>
         </div>

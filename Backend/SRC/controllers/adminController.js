@@ -110,6 +110,7 @@ const getSubmittedArticles = asyncHandler(async (req, res) => {
       )
       .populate("packageId", "packageName category mediaCoverage")
       .populate("publisherId", "publisherName category")
+      .populate("publisherItems.publisherId", "publisherName category")
       .sort({
         submittedAt: -1,
       })
@@ -158,7 +159,8 @@ const getArticleDetails = asyncHandler(async (req, res) => {
       "amount currency status razorpayOrderId razorpayPaymentId paidAt createdAt"
     )
     .populate("packageId", "packageName category mediaCoverage")
-    .populate("publisherId", "publisherName category");
+    .populate("publisherId", "publisherName category")
+    .populate("publisherItems.publisherId", "publisherName category");
 
   if (!article) {
     throw new ApiError(

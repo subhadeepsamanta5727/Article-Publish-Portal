@@ -3,6 +3,7 @@ import { Images, Pencil, Save, Trash2, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { errorMessage } from "../lib/api";
+import AdminPageHeader from "../components/ui/AdminPageHeader";
 import {
   createAdminMediaPartner,
   deleteAdminMediaPartner,
@@ -84,10 +85,13 @@ export default function AdminMediaPartnersPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <p className="text-sm font-semibold text-blue-600">ADMINISTRATION</p>
-      <h1 className="mt-1 text-3xl font-bold">Scrolling media section</h1>
-      <p className="mt-2 text-slate-500">Control the logo, name, and destination link shown in the landing-page marquee.</p>
-      <div className="mt-8 grid gap-7 lg:grid-cols-[.9fr_1.1fr]">
+      <AdminPageHeader
+        icon={Images}
+        eyebrow="Site content"
+        title="Scrolling media section"
+        description="Manage the logos and destination links shown in the public landing-page marquee."
+      />
+      <div className="grid gap-7 lg:grid-cols-[.9fr_1.1fr]">
         <form className="card p-6" onSubmit={submit}>
           <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-3"><Images className="text-blue-600" /><h2 className="text-lg font-bold">{editingId ? "Update media item" : "Add media item"}</h2></div>{editingId && <button type="button" onClick={cancel} className="text-sm font-semibold text-blue-600">Cancel</button>}</div>
           <div className="mt-5 space-y-4">

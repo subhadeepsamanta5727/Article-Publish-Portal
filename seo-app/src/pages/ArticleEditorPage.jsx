@@ -27,13 +27,34 @@
  * - Backend model: images (array), refLink (string)
  * - Note: NOT imageUrl/resourceLink (old field names)
  */
-import { Download, Edit3, Save, Send, WalletCards, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  Bold,
+  Download,
+  Edit3,
+  FileText,
+  Heading2,
+  Info,
+  Italic,
+  LoaderCircle,
+  List,
+  ListOrdered,
+  Redo2,
+  Save,
+  Send,
+  Sparkles,
+  Underline,
+  Undo2,
+  WalletCards,
+  X,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import toast from "react-hot-toast";
+import { useAuth } from "../context/AuthContext";
 import StatusBadge from "../components/ui/StatusBadge";
 import { errorMessage } from "../lib/api";
 import { downloadRemotePdf } from "../lib/pdfActions";
+import { startRazorpayCheckout, usePaymentCallbackToast } from "../lib/razorpayCheckout";
 import {
   getArticle,
   downloadArticlePdf,
@@ -42,25 +63,48 @@ import {
   generateArticleContent,
   uploadArticleFile,
 } from "../services/articleService";
-import { createOrder, verifyPayment } from "../services/paymentService";
 
-/**
- * Dynamically load Razorpay payment gateway script
- * Ensures script is loaded only once and returns loading status
- * 
- * @returns {Promise<boolean>} True if Razorpay loaded successfully
- */
-const loadRazorpay = () =>
-  new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
+const sanitizeArticleHtml = (html) => {
+  if (!html) return "";
+
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  const allowedTags = new Set([
+    "A", "B", "BLOCKQUOTE", "BR", "DIV", "EM", "H1", "H2", "H3", "H4",
+    "I", "LI", "OL", "P", "STRONG", "U", "UL",
+  ]);
+  const blockedTags = new Set(["IFRAME", "OBJECT", "SCRIPT", "STYLE"]);
+
+  for (const element of [...parsed.body.querySelectorAll("*")]) {
+    if (blockedTags.has(element.tagName)) {
+      element.remove();
+      continue;
+    }
+    if (!allowedTags.has(element.tagName)) {
+      element.replaceWith(...element.childNodes);
+      continue;
+    }
+
+    for (const attribute of [...element.attributes]) {
+      if (element.tagName === "A" && attribute.name === "href") {
+        try {
+          const link = new URL(attribute.value, window.location.origin);
+          if (["http:", "https:", "mailto:"].includes(link.protocol)) {
+            element.setAttribute("href", link.href);
+            continue;
+          }
+        } catch {
+          // Remove links with invalid URLs.
+        }
+      }
+      element.removeAttribute(attribute.name);
+    }
+  }
+
+  return parsed.body.innerHTML;
+};
 
 export default function ArticleEditorPage() {
+  const { user } = useAuth();
   const { articleId } = useParams();
   const [article, setArticle] = useState(null);      // Full article data from backend
   const [form, setForm] = useState({
@@ -71,6 +115,9 @@ export default function ArticleEditorPage() {
     refLink: "",                                       // Reference/source link URL
     articlePdfUrl: "",                                 // Optional completed article PDF URL
   });
+  const [aiPrompt, setAiPrompt] = useState({ topic: "", keywords: "" });
+  const aiPromptArticleId = useRef(null);
+  const contentEditorRef = useRef(null);
   const [busy, setBusy] = useState(false);            // Saving/payment in progress
   const [generating, setGenerating] = useState(false); // AI content generation in progress
   const [previewOpen, setPreviewOpen] = useState(false); // Preview modal open state
@@ -98,6 +145,13 @@ export default function ArticleEditorPage() {
         refLink: r.data.refLink || "",                  // IMPORTANT: Not resourceLink
         articlePdfUrl: r.data.articlePdfUrl || "",
       });
+      if (aiPromptArticleId.current !== articleId) {
+        setAiPrompt({
+          topic: r.data.articleTitle || "",
+          keywords: (r.data.keywords || []).join(", "),
+        });
+        aiPromptArticleId.current = articleId;
+      }
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -173,6 +227,27 @@ export default function ArticleEditorPage() {
     refresh();
   }, [articleId]);
 
+  useEffect(() => {
+    if (!contentEditorRef.current) return;
+    const safeContent = sanitizeArticleHtml(form.content);
+    if (contentEditorRef.current.innerHTML !== safeContent) {
+      contentEditorRef.current.innerHTML = safeContent;
+    }
+  }, [form.content]);
+
+  usePaymentCallbackToast(refresh);
+
+  const formatContent = (command, value) => {
+    if (!contentEditorRef.current || !canEdit) return;
+    contentEditorRef.current.focus();
+    document.execCommand(command, false, value);
+    const content = sanitizeArticleHtml(contentEditorRef.current.innerHTML);
+    if (contentEditorRef.current.innerHTML !== content) {
+      contentEditorRef.current.innerHTML = content;
+    }
+    setForm((current) => ({ ...current, content }));
+  };
+
   /**
    * Save article to backend
    * Updates all fields: title, keywords, content, images, refLink
@@ -183,6 +258,7 @@ export default function ArticleEditorPage() {
   const save = async () => {
     const r = await updateArticle(articleId, {
       ...form,
+      content: sanitizeArticleHtml(form.content),
       keywords: form.keywords
         .split(",")
         .map((k) => k.trim())
@@ -207,40 +283,17 @@ export default function ArticleEditorPage() {
   const pay = async () => {
     setBusy(true);
     try {
-      const loaded = await loadRazorpay();
-      if (!loaded) {
-        throw new Error("Payment window failed to load. Please try again.");
-      }
-      
-      const response = await createOrder([articleId]);
-      const order = response.data;
-      
-      if (!order?.keyId || !order?.orderId) {
-        throw new Error("Payment order could not be created. Please try again.");
-      }
-      
-      new window.Razorpay({
-        key: order.keyId,
-        amount: order.amount,
-        currency: order.currency,
-        name: "ReleaseMYPR",
+      await startRazorpayCheckout({
+        articleIds: [articleId],
         description: `Publication fee for ${articleId}`,
-        order_id: order.orderId,
-        handler: async (payment) => {
-          try {
-            await verifyPayment({
-              razorpayOrderId: payment.razorpay_order_id,
-              razorpayPaymentId: payment.razorpay_payment_id,
-              razorpaySignature: payment.razorpay_signature,
-            });
-            toast.success("Payment successful!");
-            refresh();  // Reload article with updated status
-          } catch (e) {
-            toast.error(errorMessage(e) || "Payment verification failed. Please contact support.");
-          }
+        user,
+        successPath: `/articles/${articleId}`,
+        failurePath: `/articles/${articleId}`,
+        onVerified: () => {
+          toast.success("Payment successful!");
+          refresh();  // Reload article with updated status
         },
-        theme: { color: "#2563eb" },  // Brand red color
-      }).open();
+      });
     } catch (e) {
       const msg = errorMessage(e) || "Payment initialization failed";
       toast.error(msg);
@@ -280,12 +333,12 @@ export default function ArticleEditorPage() {
    * 5. Show success/error message
    */
   const generateContent = async () => {
-    if (!form.articleTitle.trim()) {
-      toast.error("Please enter an article title");
+    if (!aiPrompt.topic.trim()) {
+      toast.error("Please enter an AI topic");
       return;
     }
-    if (!form.keywords.trim()) {
-      toast.error("Please enter keywords");
+    if (!aiPrompt.keywords.trim()) {
+      toast.error("Please enter AI keywords");
       return;
     }
 
@@ -300,13 +353,16 @@ export default function ArticleEditorPage() {
     try {
       toastId = toast.loading("Generating article with AI (max 45 seconds)...");
       const response = await generateArticleContent(articleId, {
-        title: form.articleTitle,
-        keywords: form.keywords,
+        title: aiPrompt.topic,
+        keywords: aiPrompt.keywords,
         resourceLink: form.refLink || undefined,
       });
 
       if (response.data?.content) {
-        setForm({ ...form, content: response.data.content });
+        setForm((current) => ({
+          ...current,
+          content: sanitizeArticleHtml(response.data.content),
+        }));
         toast.dismiss(toastId);
         toast.success("Article generated successfully!");
       } else {
@@ -381,9 +437,9 @@ export default function ArticleEditorPage() {
   const canEdit =
     article.paymentStatus === "paid" &&
     !["submitted", "pending", "delivered"].includes(article.status);
-  const articlePrice = Number(article.packagePrice || 0).toFixed(2);
+  const articlePrice = (Number(article.packagePrice || 0) + Number(article.publisherPrice || 0)).toFixed(2);
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-7xl">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-sm text-slate-500">
@@ -396,12 +452,12 @@ export default function ArticleEditorPage() {
         <StatusBadge status={article.status} />
       </div>
         {article.status === "Failed" && (
-          <section className="card mt-7 border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+          <section className="card mt-7 border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-200">
             This article was marked Failed by the admin. You can edit it and submit it again for review.
           </section>
         )}
       {previewOpen && (
-        <section className="card mt-7 border-slate-200 bg-slate-50 p-6">
+        <section className="card mt-7 border-slate-200 bg-slate-50 p-6 dark:border-slate-800">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-bold">Submission preview</h2>
@@ -472,16 +528,19 @@ export default function ArticleEditorPage() {
             <div className="space-y-4">
               <div>
                 <p className="text-sm font-semibold text-slate-500">Content preview</p>
-                <p className="mt-1 text-slate-700 whitespace-pre-line">
-                  {article.content || "No content written yet."}
-                </p>
+                <div
+                  className="mt-1 text-slate-700 whitespace-pre-line"
+                  dangerouslySetInnerHTML={{
+                    __html: sanitizeArticleHtml(article.content) || "No content written yet.",
+                  }}
+                />
               </div>
             </div>
           </div>
         </section>
       )}
       {article.paymentStatus !== "paid" ? (
-        <section className="card mt-7 border-amber-200 bg-amber-50 p-6">
+        <section className="card mt-7 border-amber-200 bg-amber-50 p-6 dark:border-amber-900 dark:bg-amber-950/40">
           <div className="flex gap-4">
             <WalletCards className="mt-1 text-amber-700" />
             <div>
@@ -501,38 +560,59 @@ export default function ArticleEditorPage() {
         </section>
       ) : (
         <>
-          <section className="card mt-7 p-6">
-            <div className="grid gap-5">
-              <label className="label">
-                Article title
-                <input
-                  disabled={!canEdit}
-                  className="field"
-                  value={form.articleTitle}
-                  onChange={(e) =>
-                    setForm({ ...form, articleTitle: e.target.value })
-                  }
-                />
-              </label>
-              <label className="label">
-                Keywords{" "}
-                <span className="font-normal text-slate-400">
-                  (comma separated)
+          <div className="mt-7 grid items-stretch gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <section className="card overflow-hidden border-blue-100 p-0 dark:border-slate-800">
+              <div className="flex items-center justify-between gap-3 border-b border-blue-100 bg-gradient-to-r from-blue-50 via-white to-teal-50 px-6 py-4 dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
+                <div className="flex items-center gap-3">
+                  <span className="rounded-xl bg-blue-100 p-2.5 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                    <FileText size={19} />
+                  </span>
+                  <div>
+                    <h2 className="font-bold text-slate-900">Article details</h2>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Title, keywords, and supporting files
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full border border-blue-200 bg-white/80 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300">
+                  Article
                 </span>
-                <input
-                  disabled={!canEdit}
-                  className="field"
-                  value={form.keywords}
-                  onChange={(e) =>
-                    setForm({ ...form, keywords: e.target.value })
-                  }
-                />
-              </label>
-              <div className="grid gap-5 md:grid-cols-2">
+              </div>
+              <div className="p-6">
+                <div className="grid gap-5">
                 <label className="label">
-                  Article images
+                  Article title
+                  <input
+                    disabled={!canEdit}
+                    className="field"
+                    value={form.articleTitle}
+                    onChange={(e) =>
+                      setForm({ ...form, articleTitle: e.target.value })
+                    }
+                  />
+                </label>
+                <label className="label">
+                  Keywords{" "}
+                  <span className="font-normal text-slate-400">
+                    (comma separated)
+                  </span>
+                  <input
+                    disabled={!canEdit}
+                    className="field"
+                    value={form.keywords}
+                    onChange={(e) =>
+                      setForm({ ...form, keywords: e.target.value })
+                    }
+                  />
+                </label>
+              <div className="grid gap-5 md:grid-cols-2">
+                <div>
+                  <label htmlFor="article-images-input" className="label">
+                    Article images
+                  </label>
                   <div className="flex flex-wrap items-center gap-3">
                     <input
+                      id="article-images-input"
                       disabled={!canEdit}
                       className="field"
                       type="file"
@@ -572,21 +652,27 @@ export default function ArticleEditorPage() {
                           <button
                             type="button"
                             disabled={!canEdit}
+                            aria-label={`Remove image ${idx + 1}`}
+                            title={`Remove image ${idx + 1}`}
                             className="btn-secondary absolute -right-2 -top-2 p-1 text-xs"
-                            onClick={() =>
-                              setForm({ ...form, images: form.images.filter((_, i) => i !== idx) })
-                            }
+                            onClick={() => setForm((current) => ({
+                              ...current,
+                              images: current.images.filter((_, i) => i !== idx),
+                            }))}
                           >
-                            ✕
+                            <X size={14} />
                           </button>
                         </div>
                       ))}
                     </div>
                   )}
-                </label>
-                <label className="label">
-                  Completed article PDF
+                </div>
+                <div>
+                  <label htmlFor="article-pdf-input" className="label">
+                    Completed article PDF
+                  </label>
                   <input
+                    id="article-pdf-input"
                     disabled={!canEdit}
                     className="field"
                     type="file"
@@ -606,50 +692,203 @@ export default function ArticleEditorPage() {
                     }}
                   />
                   {form.articlePdfUrl && (
-                    <a className="mt-2 block text-sm text-blue-700 underline" href={form.articlePdfUrl} target="_blank" rel="noreferrer">
-                      View uploaded PDF
-                    </a>
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      <a className="text-sm text-blue-700 underline dark:text-blue-300" href={form.articlePdfUrl} target="_blank" rel="noreferrer">
+                        View uploaded PDF
+                      </a>
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        className="btn-secondary px-3 py-1.5 text-xs"
+                        onClick={() => setForm((current) => ({ ...current, articlePdfUrl: "" }))}
+                      >
+                        <X size={14} />
+                        Remove PDF
+                      </button>
+                    </div>
                   )}
-                </label>
-                <label className="label">
-                  Reference link
+                </div>
+                <div>
+                  <label htmlFor="article-reference-link" className="label">
+                    Reference link
+                  </label>
+                  <div className="flex items-start gap-2">
+                    <input
+                      id="article-reference-link"
+                      disabled={!canEdit}
+                      className="field flex-1"
+                      type="url"
+                      placeholder="https://example.com/resource"
+                      value={form.refLink}
+                      onChange={(e) =>
+                        setForm({ ...form, refLink: e.target.value })
+                      }
+                    />
+                    {form.refLink && (
+                      <button
+                        type="button"
+                        disabled={!canEdit}
+                        className="btn-secondary mt-1.5 px-3 py-2 text-xs"
+                        onClick={() => setForm((current) => ({ ...current, refLink: "" }))}
+                      >
+                        <X size={14} />
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+              </div>
+              </div>
+            </section>
+            <aside className="card overflow-hidden border-teal-200/70 p-0 shadow-[0_12px_36px_rgba(13,148,136,0.10)] lg:sticky lg:top-6">
+              <div className="relative overflow-hidden bg-gradient-to-br from-teal-700 via-teal-600 to-blue-700 px-5 py-5 text-white">
+                <div
+                  aria-hidden="true"
+                  className="absolute -right-8 -top-10 h-32 w-32 rounded-full border-[18px] border-white/10"
+                />
+                <div className="relative">
+                  <div className="flex items-start gap-3">
+                    <span className="rounded-2xl bg-white/15 p-3 ring-1 ring-white/25">
+                      <Sparkles size={21} />
+                    </span>
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-teal-100">
+                        AI writing assistant
+                      </p>
+                      <h2 className="mt-1 text-lg font-bold">Create your first draft</h2>
+                      <p className="mt-1 text-sm leading-5 text-white/80">
+                        Turn a topic and keywords into a structured article.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-4 p-5">
+                <label className="label block">
+                  <span className="font-semibold">Topic / article title</span>
                   <input
                     disabled={!canEdit}
                     className="field"
-                    type="url"
-                    placeholder="https://example.com/resource"
-                    value={form.refLink}
+                    placeholder="e.g. How small businesses can use SEO"
+                    value={aiPrompt.topic}
                     onChange={(e) =>
-                      setForm({ ...form, refLink: e.target.value })
+                      setAiPrompt({ ...aiPrompt, topic: e.target.value })
                     }
                   />
+                  <span className="mt-1.5 block text-xs font-normal text-slate-500">
+                    Be specific to guide the article’s direction.
+                  </span>
                 </label>
-              </div>
-              <label className="label">
-                Article content
-                <div className="mt-2 flex gap-2">
-                  <button
-                    type="button"
-                    disabled={generating || !form.articleTitle || !form.keywords || !canEdit}
-                    onClick={generateContent}
-                    className="btn-primary flex-1"
-                    title={generating ? "Generating article content..." : "Generate article with AI (max 45 seconds)"}
-                  >
-                    <Sparkles size={16} />
-                    {generating ? "Generating (45s max)..." : "Generate with AI"}
-                  </button>
+                <label className="label block">
+                  <span className="font-semibold">Keywords</span>
+                  <input
+                    disabled={!canEdit}
+                    className="field"
+                    placeholder="e.g. SEO, content marketing"
+                    value={aiPrompt.keywords}
+                    onChange={(e) =>
+                      setAiPrompt({ ...aiPrompt, keywords: e.target.value })
+                    }
+                  />
+                  <span className="mt-1.5 block text-xs font-normal text-slate-500">
+                    Separate keywords with commas.
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  disabled={generating || !aiPrompt.topic.trim() || !aiPrompt.keywords.trim() || !canEdit}
+                  onClick={generateContent}
+                  className="btn-primary h-12 w-full bg-gradient-to-r from-teal-700 to-blue-700 shadow-lg shadow-teal-700/15 hover:from-teal-800 hover:to-blue-800"
+                  title={generating ? "Generating article content..." : "Generate article with AI (max 45 seconds)"}
+                >
+                  {generating ? (
+                    <LoaderCircle className="animate-spin" size={17} />
+                  ) : (
+                    <Sparkles size={17} />
+                  )}
+                  {generating ? "Writing your draft..." : "Generate with AI"}
+                </button>
+                <div className="flex gap-2 rounded-xl border border-teal-100 bg-teal-50/80 p-3 text-xs leading-5 text-teal-900 dark:border-teal-900 dark:bg-teal-950/50 dark:text-teal-100">
+                  <Info className="mt-0.5 shrink-0 text-teal-700 dark:text-teal-300" size={15} />
+                  <p>
+                    Prompt details only guide AI. Generated content replaces the current article text, not its title or keywords.
+                  </p>
                 </div>
-                <textarea
-                  disabled={!canEdit}
-                  rows="15"
-                  className="field leading-7"
-                  placeholder="Write your article here…"
-                  value={form.content}
-                  onChange={(e) =>
-                    setForm({ ...form, content: e.target.value })
-                  }
-                />
-              </label>
+              </div>
+            </aside>
+          </div>
+          <section className="card mt-6 overflow-hidden border-teal-100 p-0 dark:border-slate-800">
+            <header className="flex items-center justify-between gap-3 border-b border-teal-100 bg-gradient-to-r from-teal-50 via-white to-blue-50 px-6 py-4 dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
+              <div className="flex items-center gap-3">
+                <span className="rounded-xl bg-teal-100 p-2.5 text-teal-700 dark:bg-teal-950 dark:text-teal-300">
+                  <FileText size={19} />
+                </span>
+                <div>
+                  <h2 className="font-bold text-slate-900">Article content</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Write and format your article draft
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full border border-teal-200 bg-white/80 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-teal-700 dark:border-slate-700 dark:bg-slate-900 dark:text-teal-300">
+                Editor
+              </span>
+            </header>
+            <div className="p-6">
+              <div
+                role="toolbar"
+                aria-label="Article formatting tools"
+                className="flex flex-wrap gap-2 border-b border-slate-200 pb-3"
+              >
+                {[
+                  { label: "Bold", command: "bold", Icon: Bold },
+                  { label: "Italic", command: "italic", Icon: Italic },
+                  { label: "Underline", command: "underline", Icon: Underline },
+                  { label: "Heading", command: "formatBlock", value: "<h2>", Icon: Heading2 },
+                  { label: "Bulleted list", command: "insertUnorderedList", Icon: List },
+                  { label: "Numbered list", command: "insertOrderedList", Icon: ListOrdered },
+                  { label: "Undo", command: "undo", Icon: Undo2 },
+                  { label: "Redo", command: "redo", Icon: Redo2 },
+                ].map(({ label, command, value, Icon }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    disabled={!canEdit}
+                    aria-label={label}
+                    title={label}
+                    className="btn-secondary h-9 w-9 p-0"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => formatContent(command, value)}
+                  >
+                    <Icon size={16} />
+                  </button>
+                ))}
+              </div>
+              <div
+                ref={contentEditorRef}
+                contentEditable={canEdit}
+                suppressContentEditableWarning
+                role="textbox"
+                aria-label="Article content"
+                aria-multiline="true"
+                className="field mt-4 min-h-[320px] whitespace-pre-wrap leading-7"
+                onInput={(event) => {
+                  const content = sanitizeArticleHtml(event.currentTarget.innerHTML);
+                  setForm((current) => ({
+                    ...current,
+                    content,
+                  }));
+                }}
+                onPaste={(event) => {
+                  event.preventDefault();
+                  document.execCommand(
+                    "insertText",
+                    false,
+                    event.clipboardData.getData("text/plain"),
+                  );
+                }}
+              />
             </div>
           </section>
           <div className="mt-5 flex flex-wrap justify-end gap-3">

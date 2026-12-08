@@ -5,8 +5,10 @@ import {
   ArrowRight,
   ArrowUp,
   FilePlus2,
+  MoreHorizontal,
+  UserRound,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 
@@ -42,11 +44,29 @@ export default function CreateArticlePage() {
     tag: "",
     maxPrice: "",
   });
+  const [mobilePublisherFiltersOpen, setMobilePublisherFiltersOpen] = useState(false);
+  const [packagePage, setPackagePage] = useState(1);
+  const [publisherPage, setPublisherPage] = useState(1);
+  const [packagePagination, setPackagePagination] = useState({ total: 0, page: 1, limit: 10, totalPages: 0 });
+  const [publisherPagination, setPublisherPagination] = useState({ total: 0, page: 1, limit: 10, totalPages: 0 });
+  const [publisherFilterOptions, setPublisherFilterOptions] = useState({
+    category: [],
+    subCategory: [],
+    tag: [],
+    hasEmptyCategory: false,
+    hasEmptySubCategory: false,
+    hasEmptyTag: false,
+  });
   const [quantity, setQuantity] = useState(1);
 
   const [step, setStep] = useState(1);
   const [loadingPackages, setLoadingPackages] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(false);
+  const catalogueSentinelRef = useRef(null);
+  const catalogueRequestRef = useRef(false);
+  const catalogueRequestIdRef = useRef(0);
+  const catalogueAutoLoadPausedRef = useRef(false);
 
   // ======================================
   // NAVIGATION / AUTH
@@ -74,78 +94,112 @@ export default function CreateArticlePage() {
   // ======================================
 
   useEffect(() => {
-    const fetchPackages = async () => {
+    let cancelled = false;
+    const requestId = catalogueRequestIdRef.current + 1;
+    catalogueRequestIdRef.current = requestId;
+    const fetchCatalogue = async () => {
+      catalogueRequestRef.current = true;
+      if (packagePage === 1 && catalogueMode === "packages") setLoadingPackages(true);
+      else if (publisherPage === 1 && catalogueMode === "publishers") setLoadingPackages(true);
+      else setLoadingMore(true);
       try {
-        const [packageResponse, publisherResponse] = await Promise.all([
-          getActivePackages(),
-          getActivePublishers(),
-        ]);
-        setPackages(packageResponse?.data || []);
-        setPublishers(publisherResponse?.data || []);
+        if (catalogueMode === "packages") {
+          const response = await getActivePackages({
+            page: packagePage,
+            sort: priceSort,
+          });
+          if (!cancelled) {
+            setPackages((current) => packagePage === 1
+              ? response.data.packages
+              : [...current, ...response.data.packages.filter((item) => !current.some((existing) => existing._id === item._id))]);
+            setPackagePagination(response.data.pagination);
+            setPackagePage(response.data.pagination.page);
+          }
+        } else {
+          const response = await getActivePublishers({
+            page: publisherPage,
+            sort: priceSort,
+            ...publisherFilters,
+          });
+          if (!cancelled) {
+            setPublishers((current) => publisherPage === 1
+              ? response.data.publishers
+              : [...current, ...response.data.publishers.filter((item) => !current.some((existing) => existing._id === item._id))]);
+            setPublisherPagination(response.data.pagination);
+            setPublisherPage(response.data.pagination.page);
+            setPublisherFilterOptions(response.data.filterOptions);
+          }
+        }
       } catch (error) {
-        toast.error(errorMessage(error));
+        if (!cancelled) {
+          if (packagePage > 1 || publisherPage > 1) {
+            catalogueAutoLoadPausedRef.current = true;
+          }
+          toast.error(errorMessage(error));
+        }
       } finally {
-        setLoadingPackages(false);
+        if (catalogueRequestIdRef.current === requestId) {
+          catalogueRequestRef.current = false;
+        }
+        if (!cancelled) {
+          setLoadingPackages(false);
+          setLoadingMore(false);
+        }
       }
     };
-
-    fetchPackages();
-  }, []);
+    fetchCatalogue();
+    return () => {
+      cancelled = true;
+    };
+  }, [catalogueMode, packagePage, publisherPage, priceSort, publisherFilters]);
 
   // ======================================
   // SELECTED ITEMS
   // ======================================
 
-  const items = useMemo(() => {
-    return packages
-      .filter((pkg) => selected[pkg._id])
-      .map((pkg) => ({
-        ...pkg,
-        quantity,
-      }));
-  }, [packages, selected, quantity]);
+  const items = useMemo(
+    () => Object.values(selected).map((pkg) => ({ ...pkg, quantity })),
+    [selected, quantity],
+  );
 
-  const publisherItems = useMemo(() => {
-    return publishers
-      .filter((publisher) => selectedPublishers[publisher._id])
-      .map((publisher) => ({
-        ...publisher,
-        quantity,
-      }));
-  }, [publishers, selectedPublishers, quantity]);
+  const publisherItems = useMemo(
+    () => Object.values(selectedPublishers).map((publisher) => ({ ...publisher, quantity })),
+    [selectedPublishers, quantity],
+  );
 
   const catalogueItems = useMemo(() => {
-    const source = catalogueMode === "packages" ? packages : publishers;
-    const filteredSource = catalogueMode === "publishers"
-      ? source.filter((publisher) => (
-        (!publisherFilters.category || (publisherFilters.category === "__empty__" ? !publisher.category : publisher.category === publisherFilters.category))
-        && (!publisherFilters.subCategory || (publisherFilters.subCategory === "__empty__" ? !publisher.subCategory : publisher.subCategory === publisherFilters.subCategory))
-        && (!publisherFilters.tag || (publisherFilters.tag === "__empty__"
-          ? !publisher.tag
-          : String(publisher.tag || "").split(",").map((tag) => tag.trim()).includes(publisherFilters.tag)))
-        && (!publisherFilters.maxPrice || Number(publisher.price || 0) <= Number(publisherFilters.maxPrice))
-      ))
-      : source;
-    return [...filteredSource].sort((first, second) => (Number(first.price || 0) - Number(second.price || 0)) * (priceSort === "asc" ? 1 : -1));
-  }, [catalogueMode, packages, publishers, priceSort, publisherFilters]);
+    return catalogueMode === "packages" ? packages : publishers;
+  }, [catalogueMode, packages, publishers]);
+  const cataloguePagination = catalogueMode === "packages" ? packagePagination : publisherPagination;
 
-  const publisherFilterOptions = useMemo(() => {
-    const values = (field, splitValues = false) => {
-      const fieldValues = [...new Set(publishers
-        .flatMap((publisher) => splitValues
-          ? String(publisher[field] || "").split(",").map((value) => value.trim()).filter(Boolean)
-          : publisher[field])
-        .filter(Boolean))].sort();
-      return publishers.some((publisher) => !publisher[field])
-        ? [...fieldValues, "__empty__"]
-        : fieldValues;
-    };
-    return {
-      category: values("category"),
-      subCategory: values("subCategory"),
-      tag: values("tag", true),
-    };
-  }, [publishers]);
+  useEffect(() => {
+    const sentinel = catalogueSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === "undefined") return undefined;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) {
+        catalogueAutoLoadPausedRef.current = false;
+        return;
+      }
+      if (
+        entry.isIntersecting &&
+        !catalogueAutoLoadPausedRef.current &&
+        !catalogueRequestRef.current &&
+        !loadingPackages &&
+        !loadingMore &&
+        cataloguePagination.page < cataloguePagination.totalPages
+      ) {
+        if (catalogueMode === "packages") {
+          setPackagePage((current) => current + 1);
+        } else {
+          setPublisherPage((current) => current + 1);
+        }
+      }
+    }, { rootMargin: "200px" });
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [catalogueMode, cataloguePagination, loadingPackages, loadingMore, catalogueItems.length]);
 
   // ======================================
   // TOTAL
@@ -197,27 +251,20 @@ export default function CreateArticlePage() {
   // TOGGLE PACKAGE
   // ======================================
 
-  const togglePackage = (id, checked) => {
+  const togglePackage = (item, checked) => {
     setSelected((current) => {
-      const next = {
-        ...current,
-      };
-
-      if (checked) {
-        next[id] = true;
-      } else {
-        delete next[id];
-      }
-
+      const next = { ...current };
+      if (checked) next[item._id] = item;
+      else delete next[item._id];
       return next;
     });
   };
 
-  const togglePublisher = (id, checked) => {
+  const togglePublisher = (item, checked) => {
     setSelectedPublishers((current) => {
       const next = { ...current };
-      if (checked) next[id] = true;
-      else delete next[id];
+      if (checked) next[item._id] = item;
+      else delete next[item._id];
       return next;
     });
   };
@@ -318,7 +365,12 @@ export default function CreateArticlePage() {
 
         ...(catalogueMode === "packages"
           ? { packageItems: items.map((item) => ({ packageId: item._id, quantity })) }
-          : { publisherItems: publisherItems.map((item) => ({ publisherId: item._id, quantity })) }),
+          : {
+            publisherSelection: {
+              publisherIds: publisherItems.map((item) => item._id),
+              quantity,
+            },
+          }),
       });
 
       toast.success(
@@ -368,18 +420,35 @@ export default function CreateArticlePage() {
           HEADER
       ====================================== */}
 
-      <p className="text-sm font-semibold text-blue-600">
-        START A SUBMISSION
-      </p>
-
-      <h1 className="mt-1 text-3xl font-bold">
-        Choose publication packages
-      </h1>
-
-      <p className="mt-2 text-slate-500">
-        Enter your details, select packages and article quantity,
-        then pay once.
-      </p>
+          <header className="relative isolate mb-6 overflow-hidden rounded-2xl border border-teal-100 bg-gradient-to-br from-white via-blue-50/70 to-teal-50/80 px-5 py-6 shadow-sm dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 sm:px-7 sm:py-7">
+            <div
+              aria-hidden="true"
+              className="absolute -right-12 -top-20 -z-10 h-56 w-56 rounded-full border-[28px] border-blue-100/50 dark:border-teal-900/40"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-5">
+              <div className="min-w-0">
+                <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white/80 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-blue-700 shadow-sm dark:border-slate-700 dark:bg-slate-900/80 dark:text-teal-300">
+                  <FilePlus2 size={13} />
+                  New article submission
+                </div>
+                <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+                  Start a new article
+                </h1>
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+                  Add your author details, choose publication options, and submit your article in a few guided steps.
+                </p>
+              </div>
+              <div className="flex items-center gap-3 rounded-xl border border-white bg-white/80 px-4 py-3 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/80">
+                <span className="rounded-lg bg-teal-100 p-2 text-teal-700 dark:bg-teal-950 dark:text-teal-300">
+                  <UserRound size={18} />
+                </span>
+                <div>
+                  <p className="text-xs font-bold text-slate-800">Your submission</p>
+                  <p className="mt-0.5 text-xs text-slate-500">One payment for your selection</p>
+                </div>
+              </div>
+            </div>
+          </header>
 
       {/* ======================================
           PROGRESS
@@ -402,17 +471,29 @@ export default function CreateArticlePage() {
         ====================================== */}
 
         {step === 1 ? (
-          <section className="card p-6">
-            <h2 className="text-lg font-bold">
-              Author information
-            </h2>
-
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              {text("name", "Full name", true)}
-
-              {text("email", "Email address", true)}
-
-              {text("phone", "Phone number", true)}
+          <section className="card overflow-hidden border-blue-100 p-0 shadow-sm dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-blue-100 bg-gradient-to-r from-blue-50 via-white to-teal-50/70 px-5 py-4 dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 sm:px-6">
+              <div className="flex items-center gap-3">
+                <span className="rounded-xl bg-blue-100 p-2.5 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                  <UserRound size={19} />
+                </span>
+                <div>
+                  <h2 className="font-bold text-slate-900">Author information</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Who should we contact about this submission?
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full border border-blue-200 bg-white/80 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-300">
+                Step 1
+              </span>
+            </div>
+            <div className="p-5 sm:p-6">
+              <div className="grid gap-4 sm:grid-cols-2">
+                {text("name", "Full name", true)}
+                {text("email", "Email address", true)}
+                {text("phone", "Phone number", true)}
+              </div>
             </div>
           </section>
         ) : (
@@ -426,8 +507,9 @@ export default function CreateArticlePage() {
                 <h2 className="text-lg font-bold">Publication options</h2>
 
                 <p className="mt-1 text-sm text-slate-500">
-                  Check a package and use the arrow to view its
-                  details.
+                  {catalogueMode === "publishers"
+                    ? "Selected publishers are included with each article. Set the article quantity below."
+                    : "Check a package and use the arrow to view its details."}
                 </p>
               </div>
 
@@ -441,7 +523,10 @@ export default function CreateArticlePage() {
                 type="button"
                 role="tab"
                 aria-selected={catalogueMode === "packages"}
-                onClick={() => setCatalogueMode("packages")}
+                onClick={() => {
+                  setMobilePublisherFiltersOpen(false);
+                  setCatalogueMode("packages");
+                }}
                 className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${catalogueMode === "packages" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
               >
                 Publication packages
@@ -452,6 +537,7 @@ export default function CreateArticlePage() {
                 aria-selected={catalogueMode === "publishers"}
                 onClick={() => {
                   setPublisherFilters({ category: "", subCategory: "", tag: "", maxPrice: "" });
+                  setMobilePublisherFiltersOpen(false);
                   setCatalogueMode("publishers");
                 }}
                 className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${catalogueMode === "publishers" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
@@ -461,49 +547,90 @@ export default function CreateArticlePage() {
             </div>
 
             {catalogueMode === "publishers" && (
-              <div className="mt-5 grid gap-4 sm:grid-cols-5">
-                {[
-                  ["category", "Category", "categories"],
-                  ["subCategory", "Sub-category", "sub-categories"],
-                  ["tag", "Tag", "tags"],
-                ].map(([field, label, pluralLabel]) => (
-                  <label className="block label" key={field}>
-                    {label}
-                    <select
-                      className="field"
-                      value={publisherFilters[field]}
-                      onChange={(event) => setPublisherFilters((current) => ({ ...current, [field]: event.target.value }))}
-                    >
-                      <option value="">All {pluralLabel}</option>
-                      {publisherFilterOptions[field].map((option) => (
-                        <option key={option} value={option}>{option === "__empty__" ? "Uncategorized" : option}</option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-                <label className="block label">
-                  Budget up to (INR)
-                  <input
-                    className="field"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="Any price"
-                    value={publisherFilters.maxPrice}
-                    onChange={(event) => setPublisherFilters((current) => ({ ...current, maxPrice: event.target.value }))}
-                  />
-                </label>
-                <div className="block label">
-                  <span>Price:</span>
+              <div className="mt-5">
+                <div className="flex items-center gap-2 sm:hidden">
                   <button
                     type="button"
-                    onClick={() => setPriceSort((current) => current === "asc" ? "desc" : "asc")}
-                    className="btn-secondary mt-1.5 min-h-10 w-full justify-center px-3 py-2"
+                    onClick={() => setMobilePublisherFiltersOpen((current) => !current)}
+                    className="btn-secondary min-h-10 px-3 py-2"
+                    aria-label={mobilePublisherFiltersOpen ? "Hide publisher filters" : "Show publisher filters"}
+                    aria-expanded={mobilePublisherFiltersOpen}
+                    aria-controls="mobile-publisher-filters"
+                  >
+                    <MoreHorizontal size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPublisherPage(1);
+                      setPriceSort((current) => current === "asc" ? "desc" : "asc");
+                    }}
+                    className="btn-secondary min-h-10 flex-1 justify-center px-3 py-2"
                     aria-label={`Sort publishers by price ${priceSort === "asc" ? "descending" : "ascending"}`}
                   >
                     <ArrowDownUp size={15} />
-                    {priceSort === "asc" ? "Low to high" : "High to low"}
+                    Price: {priceSort === "asc" ? "Low to high" : "High to low"}
                   </button>
+                </div>
+                <div
+                  id="mobile-publisher-filters"
+                  className={`${mobilePublisherFiltersOpen ? "grid" : "hidden"} mt-3 gap-4 sm:mt-0 sm:grid sm:grid-cols-5`}
+                >
+                  {[
+                    ["category", "Category", "categories"],
+                    ["subCategory", "Sub-category", "sub-categories"],
+                    ["tag", "Tag", "tags"],
+                  ].map(([field, label, pluralLabel]) => (
+                    <label className="block label" key={field}>
+                      {label}
+                      <select
+                        className="field"
+                        value={publisherFilters[field]}
+                        onChange={(event) => {
+                          setPublisherPage(1);
+                          setPublisherFilters((current) => ({ ...current, [field]: event.target.value }));
+                        }}
+                      >
+                        <option value="">All {pluralLabel}</option>
+                        {[
+                          ...publisherFilterOptions[field],
+                          ...(publisherFilterOptions[`hasEmpty${field[0].toUpperCase()}${field.slice(1)}`] ? ["__empty__"] : []),
+                        ].map((option) => (
+                          <option key={option} value={option}>{option === "__empty__" ? "Uncategorized" : option}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                  <label className="block label">
+                    Budget up to (INR)
+                    <input
+                      className="field"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="Any price"
+                      value={publisherFilters.maxPrice}
+                      onChange={(event) => {
+                        setPublisherPage(1);
+                        setPublisherFilters((current) => ({ ...current, maxPrice: event.target.value }));
+                      }}
+                    />
+                  </label>
+                  <div className="hidden label sm:block">
+                    <span>Price:</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPublisherPage(1);
+                        setPriceSort((current) => current === "asc" ? "desc" : "asc");
+                      }}
+                      className="btn-secondary mt-1.5 min-h-10 w-full justify-center px-3 py-2"
+                      aria-label={`Sort publishers by price ${priceSort === "asc" ? "descending" : "ascending"}`}
+                    >
+                      <ArrowDownUp size={15} />
+                      {priceSort === "asc" ? "Low to high" : "High to low"}
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -530,7 +657,10 @@ export default function CreateArticlePage() {
                   <span className="mr-2 text-sm font-semibold text-slate-700">Price:</span>
                   <button
                     type="button"
-                    onClick={() => setPriceSort((current) => current === "asc" ? "desc" : "asc")}
+                    onClick={() => {
+                      setPackagePage(1);
+                      setPriceSort((current) => current === "asc" ? "desc" : "asc");
+                    }}
                     className="btn-secondary px-3 py-2"
                     aria-label={`Sort ${catalogueMode === "packages" ? "packages" : "publishers"} by price ${priceSort === "asc" ? "descending" : "ascending"}`}
                   >
@@ -539,7 +669,7 @@ export default function CreateArticlePage() {
                   </button>
                 </div>}
 
-                <div className="mt-3 max-h-[52vh] space-y-3 overflow-y-auto pr-2">
+                <div className="mt-3 space-y-3 pr-2">
                   {catalogueItems.map((pkg) => {
                     const isPublisher = catalogueMode === "publishers";
                     const itemId = pkg._id;
@@ -571,8 +701,8 @@ export default function CreateArticlePage() {
                             checked={isSelected}
                             onChange={(event) =>
                               isPublisher
-                                ? togglePublisher(itemId, event.target.checked)
-                                : togglePackage(itemId, event.target.checked)
+                                ? togglePublisher(pkg, event.target.checked)
+                                : togglePackage(pkg, event.target.checked)
                             }
                           />
 
@@ -746,7 +876,17 @@ export default function CreateArticlePage() {
                     );
                   })}
                 </div>
-
+                <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
+                  <span className="text-sm text-slate-500">
+                    Showing {catalogueItems.length} of {cataloguePagination.total} · {Object.keys(catalogueMode === "packages" ? selected : selectedPublishers).length} selected
+                  </span>
+                </div>
+                <div ref={catalogueSentinelRef} className="min-h-2" aria-hidden="true" />
+                {loadingMore && (
+                  <p className="py-3 text-center text-sm text-slate-500">
+                    Loading more {catalogueMode === "packages" ? "packages" : "publishers"}...
+                  </p>
+                )}
               </>
             )}
           </section>
@@ -756,7 +896,7 @@ export default function CreateArticlePage() {
             NAVIGATION BUTTONS
         ====================================== */}
 
-        <div className="sticky bottom-0 z-20 -mx-2 flex items-center justify-between gap-3 border-t border-slate-200 bg-white/95 px-2 py-4 backdrop-blur sm:-mx-4 sm:px-4">
+        <div className="sticky bottom-0 z-20 -mx-2 flex items-center justify-between gap-3 border-t border-slate-200 bg-white/95 px-2 py-4 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95 sm:-mx-4 sm:px-4">
           {/* BACK / CANCEL */}
 
           {step === 1 ? (
@@ -815,7 +955,7 @@ export default function CreateArticlePage() {
               disabled={
                 busy ||
                 loadingPackages ||
-                !(catalogueMode === "packages" ? packages.length && items.length : publishers.length && publisherItems.length)
+                !(catalogueMode === "packages" ? items.length : publisherItems.length)
               }
               className="btn-primary disabled:cursor-not-allowed disabled:opacity-50"
             >

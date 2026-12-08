@@ -97,4 +97,13 @@ packageSchema.index({
     isActive: 1,
 });
 
+packageSchema.index({ createdAt: -1 });
+packageSchema.index({ price: 1 });
+packageSchema.index({ isActive: 1, price: 1, _id: 1 });
+packageSchema.index({
+    isActive: 1,
+    category: 1,
+    packageName: 1,
+});
+
 module.exports = mongoose.model("Package", packageSchema);

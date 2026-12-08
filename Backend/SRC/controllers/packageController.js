@@ -4,6 +4,8 @@ const asyncHandler = require("../utils/asyncHandler");
 const ApiError = require("../utils/ApiError");
 const ApiResponse = require("../utils/ApiResponse");
 
+const PACKAGE_PAGE_SIZE = 10;
+
 const calculatePackagePrice = (costPrice, margin, marginCategory) => {
   const cost = Number(costPrice);
   const profit = Number(margin);
@@ -31,18 +33,54 @@ const generatePackageId = async () => {
 };
 
 const getActivePackages = asyncHandler(async (req, res) => {
-  const packages = await Package.find({ isActive: true })
-    .select("packageId packageName category mediaCoverage price currency")
-    .sort({ category: 1, packageName: 1 });
+  const requestedPage = Number(req.query.page ?? 1);
+  const sortDirection = req.query.sort === "desc" ? -1 : 1;
+  if (!Number.isInteger(requestedPage) || requestedPage < 1) {
+    throw new ApiError(400, "Page must be a positive integer");
+  }
+  if (req.query.sort !== undefined && !["asc", "desc"].includes(req.query.sort)) {
+    throw new ApiError(400, "Sort must be asc or desc");
+  }
 
-  res.status(200).json(new ApiResponse(200, packages, "Packages fetched successfully"));
+  const filter = { isActive: true };
+  const total = await Package.countDocuments(filter);
+  const totalPages = Math.ceil(total / PACKAGE_PAGE_SIZE);
+  const page = Math.min(requestedPage, Math.max(totalPages, 1));
+  const packages = await Package.find(filter)
+    .select("packageId packageName category mediaCoverage price currency")
+    .sort(req.query.sort ? { price: sortDirection, _id: 1 } : { category: 1, packageName: 1, _id: 1 })
+    .skip((page - 1) * PACKAGE_PAGE_SIZE)
+    .limit(PACKAGE_PAGE_SIZE);
+
+  res.status(200).json(new ApiResponse(200, {
+    packages,
+    pagination: { total, page, limit: PACKAGE_PAGE_SIZE, totalPages },
+  }, "Packages fetched successfully"));
 });
 
 const getAllPackages = asyncHandler(async (req, res) => {
+  const requestedPage = Number(req.query.page ?? 1);
+  const sortDirection = req.query.sort === "desc" ? -1 : 1;
+  if (!Number.isInteger(requestedPage) || requestedPage < 1) {
+    throw new ApiError(400, "Page must be a positive integer");
+  }
+  if (req.query.sort !== undefined && !["asc", "desc"].includes(req.query.sort)) {
+    throw new ApiError(400, "Sort must be asc or desc");
+  }
+
+  const total = await Package.countDocuments();
+  const totalPages = Math.ceil(total / PACKAGE_PAGE_SIZE);
+  const page = Math.min(requestedPage, Math.max(totalPages, 1));
   const packages = await Package.find()
     .populate("createdBy updatedBy", "name email")
-    .sort({ createdAt: -1 });
-  res.status(200).json(new ApiResponse(200, packages, "Packages fetched successfully"));
+    .sort(req.query.sort ? { price: sortDirection } : { createdAt: -1 })
+    .skip((page - 1) * PACKAGE_PAGE_SIZE)
+    .limit(PACKAGE_PAGE_SIZE)
+    .lean();
+  res.status(200).json(new ApiResponse(200, {
+    packages,
+    pagination: { total, page, limit: PACKAGE_PAGE_SIZE, totalPages },
+  }, "Packages fetched successfully"));
 });
 
 const createPackage = asyncHandler(async (req, res) => {

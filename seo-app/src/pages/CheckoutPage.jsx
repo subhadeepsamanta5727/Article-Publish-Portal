@@ -1,62 +1,52 @@
 import { ArrowLeft, CreditCard, PackageCheck } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
+import { useAuth } from "../context/AuthContext";
 import { errorMessage } from "../lib/api";
-import { createOrder, verifyPayment } from "../services/paymentService";
-
-const loadRazorpay = () => new Promise((resolve) => {
-  if (window.Razorpay) return resolve(true);
-  const script = document.createElement("script");
-  script.src = "https://checkout.razorpay.com/v1/checkout.js";
-  script.onload = () => resolve(true);
-  script.onerror = () => resolve(false);
-  document.body.appendChild(script);
-});
+import {
+  clearPendingCheckout,
+  loadPendingCheckout,
+  savePendingCheckout,
+  startRazorpayCheckout,
+  usePaymentCallbackToast,
+} from "../lib/razorpayCheckout";
 
 export default function CheckoutPage() {
+  const { user } = useAuth();
   const { state } = useLocation();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
-  const articleIds = state?.articleIds || [];
-  const orderItems = state?.orderItems || [];
-  const total = Number(state?.totalAmount || 0);
+  const checkoutData = state?.articleIds?.length ? state : loadPendingCheckout();
+  const articleIds = checkoutData?.articleIds || [];
+  const orderItems = checkoutData?.orderItems || [];
+  const total = Number(checkoutData?.totalAmount || 0);
+
+  useEffect(() => {
+    if (state?.articleIds?.length) {
+      savePendingCheckout(state);
+    }
+  }, [state]);
+
+  usePaymentCallbackToast(() => {
+    clearPendingCheckout();
+    navigate("/articles/drafts", { replace: true });
+  });
   
   const pay = async () => {
     setBusy(true);
     try {
-      if (!(await loadRazorpay())) {
-        throw new Error("Payment window failed to load. Please try again.");
-      }
-      
-      const order = (await createOrder(articleIds)).data;
-      
-      if (!order?.keyId || !order?.orderId) {
-        throw new Error("Payment order could not be created. Please try again.");
-      }
-      
-      new window.Razorpay({
-        key: order.keyId,
-        amount: order.amount,
-        currency: order.currency,
-        name: "ReleaseMYPR",
-        description: `Payment for ${order.totalArticles} article${order.totalArticles === 1 ? "" : "s"}`,
-        order_id: order.orderId,
-        handler: async (payment) => {
-          try {
-            await verifyPayment({
-              razorpayOrderId: payment.razorpay_order_id,
-              razorpayPaymentId: payment.razorpay_payment_id,
-              razorpaySignature: payment.razorpay_signature,
-            });
-            toast.success("Payment successful! Redirecting...");
-            navigate("/articles/drafts", { replace: true });
-          } catch (error) {
-            toast.error(errorMessage(error) || "Payment verification failed. Please contact support.");
-          }
+      savePendingCheckout({ articleIds, orderItems, totalAmount: total });
+      await startRazorpayCheckout({
+        articleIds,
+        user,
+        successPath: "/articles/drafts",
+        failurePath: "/checkout",
+        onVerified: () => {
+          toast.success("Payment successful! Redirecting...");
+          navigate("/articles/drafts", { replace: true });
         },
-        theme: { color: "#2563eb" },
-      }).open();
+      });
     } catch (error) {
       const msg = errorMessage(error) || "Payment initialization failed";
       toast.error(msg);

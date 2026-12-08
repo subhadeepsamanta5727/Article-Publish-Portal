@@ -54,10 +54,13 @@ export const verifyPayment = (payload) => api.post("/payments/verify", payload);
  * Returns only paid/successful payments for the authenticated user
  * 
  * @param {Object} params - Query parameters
- * @param {number} params.skip - Number of records to skip (pagination)
- * @param {number} params.limit - Number of records to fetch per page
- * @param {string} params.search - Optional: search by payment ID or article ID
- * @returns {Promise} Array of payment records with:
+ * @param {number} params.page - Page number (defaults to 1)
+ * @param {number} params.limit - Number of records per page (defaults to 20)
+ * @param {string} params.paymentId - Optional payment ID search
+ * @returns {Promise} Payment records and pagination metadata:
+ *   - payments: Array of payment records
+ *   - pagination: { total, page, limit, totalPages }
+ *   - payment records include:
  *   - paymentId, razorpayOrderId, razorpayPaymentId
  *   - amount (in paisa), currency
  *   - status: "paid", "failed", "refunded", etc.
@@ -77,10 +80,13 @@ export const getPayments = (params) => api.get("/payments/history", { params });
  * Requires admin role authentication
  * 
  * @param {Object} params - Query parameters
- * @param {number} params.skip - Pagination offset
- * @param {number} params.limit - Pagination limit
- * @param {string} params.search - Optional search filter
- * @returns {Promise} Array of payment records with populated:
+ * @param {number} params.page - Page number (defaults to 1)
+ * @param {number} params.limit - Number of records per page (defaults to 20)
+ * @param {string} params.paymentId - Optional payment ID search
+ * @returns {Promise} Paginated payment records with populated:
+ *   - payments: Array of payment records
+ *   - pagination: { total, page, limit, totalPages }
+ *   - payment records include:
  *   - userId with user details (name, email)
  *   - articleIds with article details (title, ID)
  *   - packageSummary with package names and categories

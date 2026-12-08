@@ -66,6 +66,7 @@ const createArticle = asyncHandler(async (req, res) => {
     packageItems,
     packageIds,
     publisherItems,
+    publisherSelection,
     publisherIds,
     publisherId,
     quantity,
@@ -106,11 +107,24 @@ const createArticle = asyncHandler(async (req, res) => {
     quantities.set(packageKey, (quantities.get(packageKey) || 0) + itemQuantity);
   }
 
-  const publisherRequestedItems = Array.isArray(publisherItems) && publisherItems.length
-    ? publisherItems
-    : (Array.isArray(publisherIds) && publisherIds.length
-      ? publisherIds.map((id) => ({ publisherId: id, quantity: quantity || 1 }))
-      : publisherId ? [{ publisherId, quantity: quantity || 1 }] : []);
+  const groupedPublisherIds = Array.isArray(publisherSelection?.publisherIds)
+    ? publisherSelection.publisherIds
+    : [];
+  const groupedPublisherQuantity = Number(publisherSelection?.quantity);
+  if (new Set(groupedPublisherIds.map((id) => String(id).trim())).size !== groupedPublisherIds.length) {
+    throw new ApiError(400, "Each publisher can only be selected once");
+  }
+  if (groupedPublisherIds.length && (!Number.isInteger(groupedPublisherQuantity) || groupedPublisherQuantity < 1)) {
+    throw new ApiError(400, "Article quantity must be a whole number of at least 1");
+  }
+
+  const publisherRequestedItems = groupedPublisherIds.length
+    ? groupedPublisherIds.map((id) => ({ publisherId: id, quantity: 1 }))
+    : Array.isArray(publisherItems) && publisherItems.length
+      ? publisherItems
+      : (Array.isArray(publisherIds) && publisherIds.length
+        ? publisherIds.map((id) => ({ publisherId: id, quantity: quantity || 1 }))
+        : publisherId ? [{ publisherId, quantity: quantity || 1 }] : []);
   const publisherQuantities = new Map();
   for (const item of publisherRequestedItems) {
     const key = String(item.publisherId || "").trim();
@@ -143,15 +157,31 @@ const createArticle = asyncHandler(async (req, res) => {
   }
   const selectedPackages = await resolveCatalogueItems(quantities, Package, "packageId", "One or more selected packages are unavailable");
   const selectedPublishers = await resolveCatalogueItems(publisherQuantities, Publisher, "publisherId", "One or more selected publishers are unavailable");
-  if (selectedPackages.length && selectedPublishers.length && selectedPackages.length !== selectedPublishers.length) {
+  if (groupedPublisherIds.length) {
+    const currencies = new Set([...selectedPackages, ...selectedPublishers].map((item) => (item.currency || "INR").toUpperCase()));
+    if (currencies.size > 1) {
+      throw new ApiError(400, "All selected items must use the same currency");
+    }
+  }
+  if (selectedPackages.length && groupedPublisherIds.length && selectedPackages.length !== groupedPublisherQuantity) {
+    throw new ApiError(400, "When selecting packages and publishers together, their quantities must match");
+  }
+  if (!groupedPublisherIds.length && selectedPackages.length && selectedPublishers.length && selectedPackages.length !== selectedPublishers.length) {
     throw new ApiError(400, "When selecting packages and publishers together, their quantities must match");
   }
 
-  const totalArticles = Math.max(selectedPackages.length, selectedPublishers.length);
+  const totalArticles = groupedPublisherIds.length
+    ? Math.max(selectedPackages.length, groupedPublisherQuantity)
+    : Math.max(selectedPackages.length, selectedPublishers.length);
   const articles = [];
   for (let index = 0; index < totalArticles; index += 1) {
     const selectedPackage = selectedPackages[index];
-    const selectedPublisher = selectedPublishers[index];
+    const articlePublishers = groupedPublisherIds.length
+      ? selectedPublishers
+      : selectedPublishers[index] ? [selectedPublishers[index]] : [];
+    const selectedPublisher = articlePublishers[0];
+    const publisherPrice = articlePublishers.reduce((total, publisher) => total + (publisher?.price || 0), 0);
+    const publisherCostPrice = articlePublishers.reduce((total, publisher) => total + (publisher?.costPrice || 0), 0);
     const articleId = await generateArticleId();
     articles.push(await Article.create({
       articleId,
@@ -160,8 +190,13 @@ const createArticle = asyncHandler(async (req, res) => {
       packagePrice: selectedPackage?.price || 0,
       packageCostPrice: selectedPackage?.costPrice || 0,
       publisherId: selectedPublisher?._id,
-      publisherPrice: selectedPublisher?.price || 0,
-      publisherCostPrice: selectedPublisher?.costPrice || 0,
+      publisherItems: articlePublishers.map((publisher) => ({
+        publisherId: publisher._id,
+        price: publisher.price || 0,
+        costPrice: publisher.costPrice || 0,
+      })),
+      publisherPrice,
+      publisherCostPrice,
       currency: selectedPackage?.currency || selectedPublisher?.currency || "INR",
       author,
       category: {},

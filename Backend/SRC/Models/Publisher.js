@@ -105,4 +105,13 @@ publisherSchema.index({
   isActive: 1,
 });
 
+publisherSchema.index({ createdAt: -1 });
+publisherSchema.index({ price: 1 });
+publisherSchema.index({ isActive: 1, price: 1, _id: 1 });
+publisherSchema.index({
+  isActive: 1,
+  category: 1,
+  publisherName: 1,
+});
+
 module.exports = mongoose.model("Publisher", publisherSchema);

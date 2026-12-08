@@ -16,7 +16,7 @@ export default function SubmissionProgress({ currentStep = 1 }) {
         <p className="text-sm font-semibold text-slate-800">
           Submission progress
         </p>
-        <span className="text-xs font-semibold text-blue-600">
+        <span className="text-xs font-semibold text-blue-600 dark:text-blue-300">
           Step {currentStep} of {steps.length}
         </span>
       </div>
@@ -37,12 +37,12 @@ export default function SubmissionProgress({ currentStep = 1 }) {
                 key={step}
               >
                 <span
-                  className={`grid h-8 w-8 place-items-center rounded-full border-2 text-xs font-bold transition ${complete ? "border-blue-600 bg-blue-600 text-white" : active ? "border-blue-600 bg-white text-blue-600 ring-4 ring-blue-50" : "border-slate-200 bg-white text-slate-400"}`}
+                  className={`grid h-8 w-8 place-items-center rounded-full border-2 text-xs font-bold transition ${complete ? "border-blue-600 bg-blue-600 text-white" : active ? "border-blue-600 bg-white text-blue-600 ring-4 ring-blue-50 dark:border-blue-400 dark:bg-slate-900 dark:text-blue-300 dark:ring-blue-950" : "border-slate-200 bg-white text-slate-400 dark:bg-slate-900"}`}
                 >
                   {complete ? <Check size={15} /> : number}
                 </span>
                 <span
-                  className={`mt-2 hidden text-xs font-medium sm:block ${active ? "text-blue-700" : complete ? "text-slate-700" : "text-slate-400"}`}
+                  className={`mt-2 hidden text-xs font-medium sm:block ${active ? "text-blue-700 dark:text-blue-300" : complete ? "text-slate-700 dark:text-slate-200" : "text-slate-400 dark:text-slate-500"}`}
                 >
                   {step}
                 </span>

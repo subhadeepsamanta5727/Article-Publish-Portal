@@ -1,11 +1,20 @@
 const mongoose = require("mongoose");
 
+const articlePublisherSchema = new mongoose.Schema(
+  {
+    publisherId: { type: mongoose.Schema.Types.ObjectId, ref: "Publisher", required: true },
+    price: { type: Number, default: 0, min: 0 },
+    costPrice: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false },
+);
+
 /**
  * ARTICLE SCHEMA
  * 
  * Represents an article submission in the system.
- * One document represents one article submission. A checkout can contain many
- * of these documents, each with its own selected package.
+ * One document represents one article submission. It can target a package or
+ * multiple individual publishers. A checkout can contain many such documents.
  * 
  * Key Fields:
  * - articleId: Unique identifier generated in format ART-YYYY-XXXXX
@@ -58,6 +67,7 @@ const articleSchema = new mongoose.Schema(
     packagePrice: { type: Number, default: 0, min: 0 },
     packageCostPrice: { type: Number, default: 0, min: 0 },
     publisherId: { type: mongoose.Schema.Types.ObjectId, ref: "Publisher", default: null, index: true },
+    publisherItems: { type: [articlePublisherSchema], default: [] },
     publisherPrice: { type: Number, default: 0, min: 0 },
     publisherCostPrice: { type: Number, default: 0, min: 0 },
     currency: { type: String, default: "INR", uppercase: true },
