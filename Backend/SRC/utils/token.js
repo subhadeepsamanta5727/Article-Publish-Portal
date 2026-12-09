@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 
 const generateAccessToken = (user) => {
@@ -17,6 +18,7 @@ const generateRefreshToken = (user) => {
   return jwt.sign(
     {
       userId: user._id,
+      jti: crypto.randomUUID(),
     },
     process.env.JWT_REFRESH_SECRET,
     {

@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useState } from "react";
-import { getMe } from "../services/authService";
-import { logout } from "../services/authService";
+import { AUTH_EXPIRED_EVENT, clearAuthTokens, setCsrfToken } from "../lib/api";
+import { getMe, logout } from "../services/authService";
 
 /**
  * AUTH CONTEXT
@@ -55,14 +55,21 @@ export function AuthProvider({ children }) {
         // Fetch current user data using access token
         setUser((await getMe()).data);
       } catch {
-        // If the token is invalid/expired, clear the stored access token.
-        localStorage.removeItem("seo_access_token");
+        // If the token is invalid/expired, clear the stored auth tokens.
+        clearAuthTokens();
       } finally {
         // Auth check complete regardless of success/failure
         setLoading(false);
       }
     };
     boot();
+
+    const handleAuthExpired = () => {
+      clearAuthTokens();
+      setUser(null);
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
   }, []);
 
   /**
@@ -76,6 +83,9 @@ export function AuthProvider({ children }) {
    */
   const signIn = (data) => {
     localStorage.setItem("seo_access_token", data.accessToken);
+    if (data.csrfToken) {
+      setCsrfToken(data.csrfToken);
+    }
     setUser(data.user);
   };
 
@@ -88,9 +98,9 @@ export function AuthProvider({ children }) {
     try {
       await logout();
     } catch {
-      // The local access token is cleared even if the network is unavailable.
+      // The local auth tokens are cleared even if the network is unavailable.
     }
-    localStorage.removeItem("seo_access_token");
+    clearAuthTokens();
     setUser(null);
   };
 

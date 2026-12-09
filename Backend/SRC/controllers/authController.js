@@ -13,22 +13,33 @@ const {
   verifyRefreshToken,
 } = require("../utils/token");
 
+const isCrossSiteHttps =
+  process.env.NODE_ENV === "production" ||
+  process.env.RENDER === "true" ||
+  (process.env.CLIENT_URL || "").startsWith("https://");
+const cookieSameSite = isCrossSiteHttps ? "none" : "lax";
+
 const refreshCookieOptions = {
   httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "strict",
+  secure: isCrossSiteHttps,
+  sameSite: cookieSameSite,
   path: "/api/auth",
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };
 
+const csrfCookieOptions = {
+  httpOnly: false,
+  secure: isCrossSiteHttps,
+  sameSite: cookieSameSite,
+  path: "/",
+  maxAge: refreshCookieOptions.maxAge,
+};
+
 const setAuthCookies = (res, refreshToken) => {
+  const csrfToken = crypto.randomBytes(32).toString("hex");
   res.cookie("seo_refresh_token", refreshToken, refreshCookieOptions);
-  res.cookie("seo_csrf_token", crypto.randomBytes(32).toString("hex"), {
-    secure: refreshCookieOptions.secure,
-    sameSite: "strict",
-    path: "/",
-    maxAge: refreshCookieOptions.maxAge,
-  });
+  res.cookie("seo_csrf_token", csrfToken, csrfCookieOptions);
+  return csrfToken;
 };
 
 const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
@@ -122,7 +133,7 @@ const login = asyncHandler(async (req, res) => {
   const refreshToken = generateRefreshToken(user);
   user.refreshTokenHash = hashToken(refreshToken);
   await user.save();
-  setAuthCookies(res, refreshToken);
+  const csrfToken = setAuthCookies(res, refreshToken);
 
   const userResponse = user.toObject();
   delete userResponse.password;
@@ -133,6 +144,7 @@ const login = asyncHandler(async (req, res) => {
       {
         user: userResponse,
         accessToken,
+        csrfToken,
       },
       "Login successful"
     )
@@ -184,13 +196,14 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
   const rotatedRefreshToken = generateRefreshToken(user);
   user.refreshTokenHash = hashToken(rotatedRefreshToken);
   await user.save();
-  setAuthCookies(res, rotatedRefreshToken);
+  const csrfToken = setAuthCookies(res, rotatedRefreshToken);
 
   res.status(200).json(
     new ApiResponse(
       200,
       {
         accessToken,
+        csrfToken,
       },
       "Access token refreshed"
     )
@@ -207,8 +220,18 @@ const logout = asyncHandler(async (req, res) => {
       // Clearing the cookies is sufficient when the refresh token is already invalid.
     }
   }
-  res.clearCookie("seo_refresh_token", refreshCookieOptions);
-  res.clearCookie("seo_csrf_token", { ...refreshCookieOptions, httpOnly: false, path: "/" });
+  res.clearCookie("seo_refresh_token", {
+    httpOnly: true,
+    secure: isCrossSiteHttps,
+    sameSite: cookieSameSite,
+    path: "/api/auth",
+  });
+  res.clearCookie("seo_csrf_token", {
+    httpOnly: false,
+    secure: isCrossSiteHttps,
+    sameSite: cookieSameSite,
+    path: "/",
+  });
   res.status(200).json(new ApiResponse(200, null, "Logged out successfully"));
 });
 //Get current user
